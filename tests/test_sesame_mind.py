@@ -1390,11 +1390,25 @@ def test_a_stock_request_read_back_from_misheard_speech_plays_the_stock_motion(t
 
 
 def test_the_designer_designs_what_the_reflex_read_not_its_own_guess(tmp_path):
+    from threading import Event
+
     reflex = ScriptBrain(reflex_says(sm.NEW, "お試しください"), reflex_says(sm.NEW, "寒いね。"))
     keys = {"kind": "keys", "base": "stand", "keys": [{"ms": 300, "angles": [{"joint": "R1", "deg": 10}]}]}
     designer = ScriptBrain(design_of("please_ask", "お尋ねください", keys, "none"),
                            design_of("please_try", "お試しください", keys, "none"),
                            design_of("shiver", "ぶるぶる", keys, "none"))
+    # This scenario scripts the speculative request first. Thread scheduling
+    # alone cannot guarantee which fake consumes its queued answer first.
+    guessed = Event()
+    design_ask, reflex_ask = designer.ask, reflex.ask
+    def guess(*args, **kwargs):
+        result = design_ask(*args, **kwargs)
+        guessed.set()
+        return result
+    def interpret(*args, **kwargs):
+        assert guessed.wait(5), "speculative designer did not start"
+        return reflex_ask(*args, **kwargs)
+    designer.ask, reflex.ask = guess, interpret
     lib = sm.Library(tmp_path / "lib.json")
     mind = sm.Mind(sm.LLMReflex(reflex), lib, sm.Memory(tmp_path), FakeSpine(), sm.Designer(designer, M))
     entry = mind.handle(sm.Moment("chat", "お問いください。"))
