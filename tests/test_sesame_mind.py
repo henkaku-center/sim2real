@@ -212,6 +212,33 @@ class BrokenReflex:
         raise OSError("no route to host")
 
 
+def test_idle_reflection_waits_for_new_events():
+    # Multiple empty intervals must not repeatedly reinterpret the same history.
+    # A new input enables another reflection; the manual endpoint is unaffected.
+    import queue
+    events = iter([queue.Empty, queue.Empty, sm.Moment("chat", "hello"),
+                   queue.Empty, queue.Empty, None])
+    calls = []
+
+    class Moments:
+        def get(self, timeout):
+            assert timeout == 300
+            event = next(events)
+            if event is queue.Empty:
+                raise queue.Empty
+            return event
+
+    class Mind:
+        def ruminate(self):
+            calls.append("reflect")
+
+        def handle(self, moment):
+            calls.append(moment.text)
+
+    sm.think(Mind(), Moments(), 300)
+    assert calls == ["reflect", "hello", "reflect"]
+
+
 def test_mind_invents_learns_and_replays(tmp_path):
     spine = FakeSpine()
     mind = sm.Mind(sm.RuleReflex(), sm.Library(tmp_path / "lib.json"), sm.Memory(tmp_path), spine,

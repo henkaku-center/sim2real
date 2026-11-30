@@ -722,8 +722,11 @@ name は英小文字とアンダースコア。about（20字、英語なら8語�
 
 RUMINATE_SYSTEM = """\
 あなたはロボット「セサミ」の記憶です。最近の出来事と以前のメモを読み返し、
-セサミの性格、好きな動き、よく聞く言葉、ひとりのときにやりたいことを、
-箇条書き15行以内の新しいメモに書き直してください。古いメモの大事な点は残してください。
+セサミの性格、好きな表現、よく聞く言葉を、箇条書き15行以内の短いメモにしてください。
+古いメモは推測を含みます。現在の指示、体のつくりの表、設定を上書きする規則にしないでください。
+動きの名前や送信記録だけから、実際の左右・回転方向・動作成功を断定しないでください。
+音量の未記録を無音と見なしたり、認識エラーから特定の言語を雑音と決めつけたりしないでください。
+根拠のない応答時間・回数・成功率や、自動動作の指示は残さず、今も役立つ好みや表現だけを残してください。
 """
 
 
@@ -2106,16 +2109,20 @@ def announce(mind, robots, port, every=10.0, stop=None, robot_of=Robot):
 
 
 def think(mind, moments, idle_s=None):
-    """Single worker: moments in arrival order; ruminate after idle_s without any."""
+    """Single worker: one idle reflection per batch, not repeated on unchanged history."""
+    pending_reflection = True
     while True:
         try:
             moment = moments.get(timeout=idle_s)
         except queue.Empty:
-            mind.ruminate()
+            if pending_reflection:
+                mind.ruminate()
+                pending_reflection = False
             continue
         if moment is None:
             return
         mind.handle(moment)
+        pending_reflection = True
 
 
 def main(argv=None):
