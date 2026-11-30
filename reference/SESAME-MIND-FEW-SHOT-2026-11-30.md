@@ -160,3 +160,24 @@ scripted answers only. Nothing was sent to hardware and nothing ran on Linux.
    written in place; a truncated last line or an empty file raises at start.
 7. Axes motions still drop into the crouch and stand up again; only the prompt
    changed. One worker handles remarks in order, so a slow design delays the next.
+
+### Deployment and physical right-paw confirmation
+
+November 30: pushed `8778135` to `fix/sesame-few-shot` and the existing PR head,
+`feedback/sesame-mind-design-20261128`; cherry-picked on the Pi as `1fbf719`.
+The five targeted suites passed 100 tests on macOS. On the Pi, 93 passed;
+six existing native-motion tests could not load unresolved Git LFS mesh
+pointers, and the previously failing renderer-teardown test was deselected.
+These are not a claim of complete Linux simulation validation.
+
+A read-only check against the Pi's real library excluded only
+`right_paw_high_five` (its actual raised paw is front-left). `moonwalk_glide`
+remained reusable; the library bytes were unchanged. English and Japanese
+left/right wave requests resolved to `wave` and `wave_right` respectively.
+Restarted the mind service without flashing firmware; solo play stayed off.
+
+After the subsequent Pi reboot, Grisha physically confirmed: “The demo robot
+successfully waves with their right hand this time, so that works.” This is
+physical acceptance of the right-paw wave, alongside the earlier confirmed
+stock bow and moonwalk. Japanese speech recognition and physical left-paw
+acceptance still require their own checks.
