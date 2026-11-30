@@ -20,8 +20,10 @@ Validation: 67 focused mind tests passed locally, including a deterministic
 queue regression showing repeated idle timeouts cause no repeat reflection and
 new input re-enables it. No external model calls or physical motion tests.
 
-Deployment is staged on the Pi for its next normal service start. Do not claim
-the running process has adopted it: restarting the mind invokes its startup
+Deployment was attempted but SSH became unreachable during transfer; file state
+on the Pi is unconfirmed. Verify hashes before completing the transfer. Do not
+claim the running process has adopted it: restarting the mind invokes its startup
 robot wake/stand path, so this unattended pass does not restart it. The current
-process remains active; the files will be loaded after the planned charger reboot.
+process was active at the last successful check; staged files will load after
+the planned charger reboot once deployment is verified.
 Private notes, all 95 learned library entries and settings are preserved.
