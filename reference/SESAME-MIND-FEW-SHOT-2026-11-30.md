@@ -1,5 +1,24 @@
 # Exhibition few-shot update — November 30
 
+## Interrupted-state recovery hardening
+
+Settings and learned motions now use private synced temporary files, atomic
+replacement, directory sync and last-good JSON backups. Startup restores a
+missing or truncated primary from its backup, preserving damaged primary bytes
+in a private timestamped archive. Memory loading salvages valid records around
+damaged lines, repairs missing final separators and preserves damaged originals.
+Notes use atomic replacement; appended memory records are synced.
+
+The guest audio callback no longer shadows the microphone worker in `main()`.
+This fixes the three-argument microphone startup failure without changing mute
+controls, solo settings or firmware.
+
+Local validation: 95 state/mind/agent/ear/STT tests pass. The concurrency test now
+requires both model calls to enter a shared barrier before either returns,
+instead of including filesystem sync in a 350 ms model-timing assertion. This
+checks actual overlap; it is not a new latency measurement. Power-loss tests
+simulate damaged files and interrupted replacement, not physical power cuts.
+
 Implements the designer-example recommendation in memorist17/sim2real PR #1.
 The observed `rise_and_stand_tall` response to "Sesame, stand" was a learned
 motion, not proof that firmware misinterpreted a stand command.
