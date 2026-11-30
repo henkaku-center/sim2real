@@ -181,3 +181,25 @@ successfully waves with their right hand this time, so that works.” This is
 physical acceptance of the right-paw wave, alongside the earlier confirmed
 stock bow and moonwalk. Japanese speech recognition and physical left-paw
 acceptance still require their own checks.
+
+### Speech-script retry
+
+The cloud wrapper now lives in `tools/sesame_stt.py`. English/Japanese cloud
+transcripts retain the existing fast path. Letters outside those scripts
+(including the observed Telugu and Arabic outputs) trigger the existing local
+Whisper binary with the same original WAV, model, language and decoding flags.
+This is an audio retry, not a guessed transliteration. The exhibition ear passes
+`-l ja`; this can also recover Japanese renderings of English dance names.
+The wrapper's provider/retry diagnostics now reach the ear journal.
+
+Deepgram's primary documentation explicitly says language hints bias detection
+but do not restrict it: https://developers.deepgram.com/docs/multilingual-code-switching
+
+Validation: 36 local STT/ear/radio tests pass, including the observed scripts,
+English/Japanese preservation and original-audio fallback. Retained clip
+`20261130-095303.wav` produced `左足を動かしてください。` through both the live
+cloud wrapper and the local Japanese model. The earlier failed Telugu clips
+were no longer present in the rolling 30-clip buffer, so their exact audio was
+not replayed. This does not resolve same-script mishearings such as pose/pause
+or prove the fallback recovers every wrong-script request. No replay went to
+the robot.

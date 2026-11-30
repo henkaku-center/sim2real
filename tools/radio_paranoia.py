@@ -280,6 +280,9 @@ def transcribe(pcm, whisper_cmd, model, language, extra=()):
     if out.returncode:
         print(f"(ear) {whisper_cmd} failed: {out.stderr.strip()[-300:]}", file=sys.stderr)
         return ""
+    for line in out.stderr.splitlines():
+        if line.startswith("(sesame-stt)"):
+            print(line, file=sys.stderr, flush=True)
     return " ".join(out.stdout.split())
 
 
