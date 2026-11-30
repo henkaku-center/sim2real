@@ -259,12 +259,25 @@ class SlowDesigner(FakeDesigner):
 
 
 def test_model_reflex_designs_in_parallel_and_drops_unused_designs(tmp_path):
+    from threading import Barrier
+
     spine, designer = FakeSpine(), SlowDesigner()
     mind = sm.Mind(SlowLLMReflex([sm.NEW, "wave", sm.NEW]), sm.Library(tmp_path / "lib.json"), sm.Memory(tmp_path),
                    spine, designer)
-    t0 = time.monotonic()
+    # Both calls must enter before either may finish. This fails for serial
+    # dispatch without making durable disk writes part of a model latency budget.
+    together = Barrier(2, timeout=5)
+    decide, design = mind.reflex.decide, designer.design
+    def concurrent_decide(*args, **kwargs):
+        together.wait()
+        return decide(*args, **kwargs)
+    def concurrent_design(*args, **kwargs):
+        together.wait()
+        return design(*args, **kwargs)
+    mind.reflex.decide, designer.design = concurrent_decide, concurrent_design
     entry = mind.handle(sm.Moment("chat", "くねくねして"))
-    assert entry["did"] == "wiggle" and time.monotonic() - t0 < 0.35  # max(0.2, 0.2), not their sum
+    assert entry["did"] == "wiggle"
+    mind.reflex.decide, designer.design = decide, design
     assert mind.handle(sm.Moment("chat", "こんにちは"))["did"] == "wave" and designer.calls == 2
     assert "wiggle_2" not in mind.library.items  # the early design for "wave" was not kept
     designer.design = lambda *a: (_ for _ in ()).throw(RuntimeError("overloaded"))

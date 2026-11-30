@@ -85,6 +85,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 from radio_paranoia import (PROMPT, RATE, fast_flags, no_speech, offer, rms, source_command,  # noqa: E402
                             transcribe)
 from sesame_remote import Robot, run_lines, start_heartbeat  # noqa: E402
+from sesame_state import atomic_write, read_json, read_jsonl, write_json  # noqa: E402
 from sim.manifest import load_manifest  # noqa: E402
 from sim.motions import flatten, load_motions  # noqa: E402
 from sim.voice_motion import FRAME_HZ as BODY_HZ, ProsodyStream, VoiceCpg  # noqa: E402
@@ -450,8 +451,8 @@ class Library:
         self.path = path
         self.items = {m: {"about": BUILTIN_ABOUT.get(m, f"built-in {m}"), "spec": {"kind": "firmware", "name": m}}
                       for m in firmware_motions()}
-        if path and path.exists():
-            self.items.update(json.loads(path.read_text()))
+        if path:
+            self.items.update(read_json(path))
         for name, item in mirrored_stock(manifest or robot_manifest()).items():
             while name in self.items:  # a learned motion already has this name, and keeps it
                 name += "_stock"
@@ -495,12 +496,7 @@ class Library:
         if not self.path:
             return
         learned = {n: v for n, v in self.items.items() if not is_stock(v)}
-        tmp = self.path.with_name(self.path.name + ".tmp")
-        with tmp.open("w", encoding="utf-8") as f:
-            f.write(json.dumps(learned, ensure_ascii=False, indent=1))
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp, self.path)
+        write_json(self.path, learned)
 
 
 class Memory:
@@ -512,14 +508,15 @@ class Memory:
         if folder:
             folder.mkdir(parents=True, exist_ok=True)
             log = folder / "memory.jsonl"
-            if log.exists():
-                self.lines = [json.loads(x) for x in log.read_text().splitlines() if x.strip()]
+            self.lines = read_jsonl(log)
 
     def add(self, entry):
         self.lines.append(entry)
         if self.folder:
             with (self.folder / "memory.jsonl").open("a", encoding="utf-8") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                f.flush()
+                os.fsync(f.fileno())
 
     def recent(self, n=20):
         return self.lines[-n:]
@@ -532,7 +529,7 @@ class Memory:
     @notes.setter
     def notes(self, text):
         if self.folder:
-            (self.folder / "notes.md").write_text(text)
+            atomic_write(self.folder / "notes.md", text)
 
 
 # ---------------------------------------------------------------- reflexes
@@ -1070,8 +1067,8 @@ class Settings:
     def __init__(self, folder=None):
         self.path = folder / "config.json" if folder else None
         self.values = dict(DEFAULTS)
-        if self.path and self.path.exists():
-            self.values.update(json.loads(self.path.read_text()))
+        if self.path:
+            self.values.update(read_json(self.path))
 
     def update(self, changes):
         for k, v in changes.items():
@@ -1081,8 +1078,7 @@ class Settings:
                 self.values[k] = bool(v) if k in ("live", "alone") else str(v).strip()
         if self.path:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(self.values, indent=1))
-            self.path.chmod(0o600)
+            write_json(self.path, self.values)
 
     def public(self):
         out = {k: v for k, v in self.values.items() if k in DEFAULTS}
@@ -2183,8 +2179,8 @@ def main(argv=None):
         if args.serve:
             serve(args.serve, mind, moments)
             if (guest := args.serve + 1 if args.guest is None else args.guest):
-                hear = hearer(args.whisper_cmd, args.whisper_model, args.language) if args.whisper_model else None
-                serve_guest(guest, mind, moments, daily=args.guest_daily, hear=hear)
+                guest_hear = hearer(args.whisper_cmd, args.whisper_model, args.language) if args.whisper_model else None
+                serve_guest(guest, mind, moments, daily=args.guest_daily, hear=guest_hear)
             threading.Thread(target=announce, args=(mind, args.robot, args.serve), daemon=True).start()
             threading.Thread(target=mind.alone_loop, daemon=True).start()
         if audio:
