@@ -79,6 +79,7 @@ from radio_paranoia import (PROMPT, RATE, fast_flags, no_speech, offer, rms, sou
                             transcribe)
 from sesame_remote import Robot, run_lines, start_heartbeat  # noqa: E402
 from sim.manifest import load_manifest  # noqa: E402
+from sim.motions import flatten, load_motions  # noqa: E402
 from sim.voice_motion import FRAME_HZ as BODY_HZ, ProsodyStream, VoiceCpg  # noqa: E402
 from sim.motion_space import AXES, describe, firmware_pose, load_space, project  # noqa: E402
 
@@ -315,6 +316,7 @@ def spoken_tempo(text):
 # who say "bow" expect the bow they know, and the answer starts at once. Anything else
 # still goes to the reflex. English needs whole words (not elbow, microwave).
 STOCK_REQUESTS = (
+    ("stand", re.compile(r"\bstand(?:ing)?\b|立って|立ち上が|たって")),
     ("bow", re.compile(r"\bbow(?:ing|s)?\b|おじぎ|お辞儀")),
     ("wave", re.compile(r"\bwav(?:e|es|ing)\b|手を振|手をふ")),
     ("turn_left", re.compile(r"\b180\b|one[ -]eighty|\bturn(?:ing)? around\b|\brotat(?:e|es|ing|ion)\b|\bspin\b"
@@ -325,6 +327,8 @@ STOCK_REQUESTS = (
 def stock_request(text, library):
     """The stock motion a request names directly, or None."""
     text = text.lower()
+    if re.search(r"\b(?:don't|do not|never)\b|ないで|やめて", text):
+        return None  # Interpret negation instead of taking the keyword shortcut.
     for name, pattern in STOCK_REQUESTS:
         if name in library.items and pattern.search(text):
             return name
@@ -418,13 +422,16 @@ DESIGN_SYSTEM = MISHEARD + """\
 聞こえた言葉や指示から、新しい動きを一つ小さな設計図として作ってください。
 動きを頼まれていない言葉（「寒いね」「おはよう」など）なら、それを聞いたセサミの気持ちや反応を
 体で表す動きにしてください。
-なるべく下の動作空間の8軸で書いてください（転ばない範囲に自動で収まります）。
+動きの意味が遠くからも読める表現を選んでください。全身の揺れや姿勢には下の8軸、
+深いおじぎ、脚を上げる、伏せるなどシルエットを変える動きには keys を使えます。
+axes の小さな傾きを、脚を折り曲げる深いおじぎの代わりにしないでください。
 - axes: 軸の周期運動。hz は 0.2〜3、seconds は 1〜10、各軸の amp（振幅）、offset（中心からのずれ）、phase（0〜1周期）
 - axes_keys: 軸のキーポーズの列。各キーの ms は 100〜2000、合計10秒以内、value は中心からの差分
 - 各キーの ease でそのキーへの移り方を決めます: linear（等速）、in（ゆっくり出て速く着く＝溜め）、
   out（速く出てふわっと止まる）、inout（両端がなめらか）。緩急は ms の長短と ease で付けてください
   （例: 長い in で溜めて、短い linear で弾く、out で余韻）。
-関節を直接動かす必要があるとき（片足を上げて振るなど）だけ osc / keys を使います。
+osc / keys は axes と同じく自由に選べます。下の例は語彙であり、コピーする義務はありません。
+感情には「準備→特徴的な動作→見せる間→戻る」の意図を持たせ、ただの周期的な揺れにしないでください。
 角度は基準姿勢（base）からの差分で、内部座標の度数です（0 = 基準のまま）。
 - osc: 関節の周期運動（joints）。keys: 関節のキーポーズの列（angles）
 実際の動きは指定の 0.3〜1 倍（声の勢いで変わる）です。使わない種類の欄は空配列か0にしてください。
@@ -480,6 +487,62 @@ def spec_of(design):
     if kind.startswith("axes"):
         del spec["base"]
     return design["name"], design["about"], spec
+
+
+DESIGN_EXAMPLES = (
+    ("bow", "Give a deep, grateful bow.", "Fold the front legs, hold the low silhouette, then return."),
+    ("wave", "Greet someone with one paw.", "Lift and alternate one paw; keep the greeting visibly distinct from a body sway."),
+    ("pushup", "Show your strength with pushups.", "Alternate front-leg flexion and extension, then stand."),
+    ("cute", "You are delighted to see your friend.", "Use the playful pose and alternating feet as a vocabulary for delight."),
+    ("shrug", "You are confused: where did it go?", "Raise and lower the shoulders, with a readable pause of uncertainty."),
+)
+
+
+def stock_design_example(manifest, name, why):
+    """Reference target silhouettes as internal-offset keys, not firmware degrees.
+
+    The reference's instantaneous target changes become 100 ms transitions;
+    its waits remain holds. These are prompt examples, not a claim that the
+    interpolated/scaled playback is physically identical to stock firmware.
+    """
+    doc = load_motions()
+    events = flatten(doc["motions"][name], manifest.raw["poses"])
+    base = manifest.pose_internal("stand")
+    targets = dict(manifest.raw["poses"]["stand"])
+    keys = []
+
+    def key(ms, angles):
+        keys.append({"ms": ms, "ease": "linear", "axes": [], "angles": angles})
+
+    for i, event in enumerate(events):
+        targets.update(event.targets_deg)
+        offsets = [{"joint": j.name, "deg": round(math.degrees(
+            manifest.to_internal(j, targets[j.name]) - base[j.name]), 6)} for j in manifest.joints]
+        key(100, offsets)
+        wait = events[i + 1].time_ms - event.time_ms if i + 1 < len(events) else 200
+        while wait > 0:
+            hold = min(wait, 2000)
+            key(hold, offsets)
+            wait -= hold
+    design = {"name": name + "_reference", "about": BUILTIN_ABOUT[name], "why": why,
+              "kind": "keys", "base": "stand", "hz": 0, "seconds": 0,
+              "axes": [], "joints": [], "keys": keys}
+    validate(manifest, spec_of(design)[2])
+    return design
+
+
+def design_examples(manifest):
+    examples = [{"heard": heard, "answer": stock_design_example(manifest, name, why)}
+                for name, heard, why in DESIGN_EXAMPLES]
+    return ("\nReference input/output examples derived from manifest/motions.yaml "
+            "(Dorian Todd / sesame-robot, Apache-2.0). Their joint targets are converted "
+            "to INTERNAL offsets from stand, including mirrored joint signs. "
+            "Timing is adapted to keys: 100 ms transitions plus the reference holds. "
+            "These show target silhouettes, not validated stability or exact firmware playback. "
+            "At intensity 1 the target amplitude is full; lower intensity scales it. "
+            "Invent, combine, or replace these ideas for the request; do not reduce every emotion "
+            "to the same sway. Never treat an existing motion's name as proof it has a suitable silhouette.\n"
+            + json.dumps(examples, ensure_ascii=False, separators=(",", ":")))
 
 
 class ClaudeBrain:
@@ -547,11 +610,12 @@ class Designer:
     def __init__(self, brain, manifest):
         self.brain, self.schema = brain, design_schema(manifest)
         self.by = brain.by
+        self.system = DESIGN_SYSTEM + design_examples(manifest)
 
     def design(self, moment, library, notes=""):
         user = (f"メモ:\n{notes or '（まだない）'}\n\n既にある動き: {', '.join(library.names())}\n\n"
                 f"聞こえたこと（{moment.source}）:「{moment.text}」")
-        design = json.loads(self.brain.ask(DESIGN_SYSTEM, user, self.schema))
+        design = json.loads(self.brain.ask(self.system, user, self.schema))
         return (*spec_of(design), str(design.get("why", "")))
 
     def ruminate(self, recent, notes=""):
@@ -571,6 +635,16 @@ REFLEX_SYSTEM = """\
 intensity は 0〜1 の動きの大きさ、tempo は速さの倍率 0.5〜2（1 = ふつう。「速く」「ゆっくり」
 「のんびり」「キビキビ」などに合わせる）、addressed はセサミ自身に話しかけられた確率（0〜1）。
 meant には、読み直した後の文を書いてください（聞き間違いがなければ聞こえた文のまま）。
+既存の動きは名前だけでなく説明と要求を比較してください。大きくかがむ要求に小さなうなずきを
+流用しないでください。適した動きがなければ new とし、感情の違いを保ってください。
+明示的な「動かないで」は none です。
+解釈の例（対応する既存の動きがない場合）:
+入力: "Thank them with a deep, grateful bow."
+出力: {"action":"new","intensity":1,"tempo":0.7,"addressed":1,"why":"Deep bow with a clear hold, not a small nod","meant":"Thank them with a deep, grateful bow."}
+入力: "You are shy but happy to meet them."
+出力: {"action":"new","intensity":0.65,"tempo":0.8,"addressed":1,"why":"Hesitate, offer a greeting, then settle","meant":"You are shy but happy to meet them."}
+入力: "Do not move; this is a connection test."
+出力: {"action":"none","intensity":0,"tempo":1,"addressed":1,"why":"Explicit request to remain still","meant":"Do not move; this is a connection test."}
 """ + "\n" + MISHEARD
 
 

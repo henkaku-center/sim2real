@@ -66,6 +66,34 @@ def test_validate_rejects_bad_specs():
             sm.validate(M, bad)
 
 
+def test_designer_examples_play_readable_joint_targets_and_return_to_stand():
+    for name, _, why in sm.DESIGN_EXAMPLES:
+        design = sm.stock_design_example(M, name, why)
+        spec = sm.spec_of(design)[2]
+        sm.validate(M, spec)
+        assert spec["kind"] == "keys"
+        assert sm.duration(spec) <= 10
+        assert all(100 <= k["ms"] <= 2000 for k in spec["keys"])
+        poses = list(sm.frames(M, spec, intensity=1))
+        assert poses[-1] == pytest.approx(stand_fw(), abs=0.1)
+    bow = sm.spec_of(sm.stock_design_example(M, "bow", "test"))[2]
+    # At 0.45 s the first 100 ms transition + 200 ms hold and the
+    # second 100 ms transition have completed: the full bow silhouette.
+    pose = list(sm.frames(M, bow, hz=20, intensity=1))[9]
+    expected = {"L1": 0, "R1": 180, "L3": 0, "R3": 180,
+                "L2": 180, "R2": 0, "R4": 0, "L4": 180}
+    assert dict(zip((j.name for j in M.joints), pose)) == pytest.approx(expected, abs=0.1)
+
+
+def test_stand_is_a_direct_request_without_matching_understand():
+    lib = sm.Library()
+    assert sm.stock_request("Sesame, stand.", lib) == "stand"
+    assert sm.stock_request("セサミ、立って", lib) == "stand"
+    assert sm.stock_request("I understand", lib) is None
+    assert sm.stock_request("Do not stand", lib) is None
+    assert sm.stock_request("立たないで", lib) is None
+
+
 def test_library_seeds_firmware_motions_and_persists_learned(tmp_path):
     path = tmp_path / "library.json"
     lib = sm.Library(path)
