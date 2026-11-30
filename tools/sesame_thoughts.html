@@ -2,23 +2,24 @@
 <html lang="ja" id="root">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#04161D">
 <title>URASHIMA</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Dela+Gothic+One&display=swap" rel="stylesheet">
 <style>
-/* URASHIMA (the Sesame robot) at the café: black, with yamabuki (山吹色, the deep golden yellow of the kerria
-   flower) for what you press and a lighter yellow for what is live. Text is warm white;
-   learned pads come in six yellow-to-gold tones. Charts sit on dark cards. */
+/* URASHIMA (the Sesame robot) at the café: from the deep sea up into the light. The page is the
+   abyss (deep blue-green, lit from the surface above); what you press is sea glass; what is live is
+   pearl, the light Urashima carried home. Learned pads run a six-stage line of life, oldest motion in
+   deep-sea cyan, then sea green, seaweed, lichen, sunlight amber, newest in coral bloom. */
 :root {
-  --night: #000000; --night-2: #141414; --night-3: #2B2B2B; --ink: #000000;
-  --white: #FFF8E1; --mist: #C9BE9C; --pink: #F8B500; --pink-deep: #A87A00;
-  --yellow: #FFE135; --yamabuki: #F8B500;
-  --f-yellow: #FFE135; --f-mint: #F8B500; --f-sky: #FFD166; --f-orange: #E6A100; --f-lilac: #FFF09A; --f-coral: #FFC233;
-  --ok: #FFE135; --warn: #F8B500; --bad: #FF5A5A; --idle: #6B6352;
+  --night: #04161D; --night-2: #0B2630; --night-3: #1D4250; --ink: #04161D;
+  --white: #ECF3EC; --mist: #97B4B1;
+  --pearl: #F1E4BE; --glass: #5CCDB4; --glass-deep: #17615F;
+  --s0: #6CBFC8; --s1: #7ECDB0; --s2: #A6D493; --s3: #D3D581; --s4: #EEC77E; --s5: #F4A98E;
+  --ok: #5CCDB4; --warn: #EEC77E; --bad: #FF7B6E; --idle: #4A6670;
   /* chart neutrals on the dark cards */
-  --grid: #2E2E2E; --axis: #555048; --muted: #A39C88; --line: #F8B500;
+  --grid: #16343F; --axis: #335A66; --muted: #86A3A6; --line: #5CCDB4;
   /* Impact for Latin (Anton, its free look-alike, where Impact is missing: Android, some iPhones);
      Japanese has no glyphs in either and falls through to Dela Gothic One */
   --display: Impact, Anton, "Haettenschweiler", "Dela Gothic One", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
@@ -27,10 +28,10 @@
 * { box-sizing: border-box }
 html { background: var(--night); color: var(--white); -webkit-text-size-adjust: 100% }
 body { margin: 0; font: 17px/1.55 var(--body); min-height: 100vh;
-  background: radial-gradient(120% 55% at 50% 0%, #241A00 0%, var(--night) 62%) fixed }
+  background: radial-gradient(130% 60% at 50% 0%, #0F3A44 0%, var(--night) 64%) fixed }
 .wrap { max-width: 720px; margin: 0 auto; padding: 14px 16px 80px }
 button, input { font: inherit }
-:focus-visible { outline: 3px solid var(--f-yellow); outline-offset: 3px }
+:focus-visible { outline: 3px solid var(--glass); outline-offset: 3px }
 
 /* top bar */
 .top { display: flex; justify-content: flex-end }
@@ -40,50 +41,51 @@ button, input { font: inherit }
 /* hero: the wordmark and the talk button */
 .hero { text-align: center; padding: 6px 0 4px }
 .word { font-family: var(--display); font-weight: 400; font-size: clamp(56px, 19vw, 104px); line-height: .95; letter-spacing: .01em;
-  margin: 4px 0 2px; color: var(--yamabuki) }
-.fmf { font-family: var(--display); font-size: clamp(18px, 5.4vw, 26px); letter-spacing: .14em; color: var(--yellow); margin: 0 0 8px }
+  margin: 4px 0 2px; color: var(--pearl) }
+.fmf { font-family: var(--display); font-size: clamp(18px, 5.4vw, 26px); letter-spacing: .14em; color: var(--glass); margin: 0 0 8px }
 .fmf span { color: var(--mist); margin: 0 .35em }
 .tag { color: var(--mist); font-size: 17px; margin: 0 0 22px }
 .mic { width: min(68vw, 260px); aspect-ratio: 1; border-radius: 50%; border: 0; cursor: pointer;
-  background: var(--yamabuki); color: #000; font-family: var(--display); font-size: clamp(24px, 7.5vw, 34px);
-  line-height: 1.15; box-shadow: 0 10px 0 var(--pink-deep); transition: transform .08s, box-shadow .08s;
+  background: radial-gradient(circle at 38% 28%, #F7F0D8 0%, #A8E3CF 30%, var(--glass) 62%, #227F7B 100%);
+  color: var(--ink); font-family: var(--display); font-size: clamp(24px, 7.5vw, 34px);
+  line-height: 1.15; box-shadow: 0 10px 0 var(--glass-deep), 0 0 70px rgba(92, 205, 180, .22); transition: transform .08s, box-shadow .08s;
   position: relative; padding: 0 18px }
-.mic:active { transform: translateY(6px); box-shadow: 0 4px 0 var(--pink-deep) }
-.mic.on::after { content: ""; position: absolute; inset: -14px; border-radius: 50%; border: 5px solid var(--yellow);
+.mic:active { transform: translateY(6px); box-shadow: 0 4px 0 var(--glass-deep), 0 0 70px rgba(92, 205, 180, .22) }
+.mic.on::after { content: ""; position: absolute; inset: -14px; border-radius: 50%; border: 5px solid var(--pearl);
   animation: ring 1.2s ease-out infinite }
 @keyframes ring { from { transform: scale(.92); opacity: 1 } to { transform: scale(1.18); opacity: 0 } }
 .mic + .ear, .mic + .heard { margin-top: 26px }
 .heard { font-family: var(--display); font-size: clamp(26px, 7vw, 38px); line-height: 1.25; min-height: 1.3em; margin: 18px 0 0;
-  word-break: break-word; color: var(--yellow) }
+  word-break: break-word; color: var(--pearl) }
 
 /* the remote ear (a mic + foot pedal on the Pi): live under the talk button */
 .ear { margin: 22px auto 0; max-width: 520px; padding: 14px 18px; border-radius: 20px; background: var(--night-2);
   border: 2px solid var(--night-3); text-align: left; display: grid; gap: 6px; transition: border-color .15s }
 .ear[hidden] { display: none }
 .ear .label { font-size: 15px; font-weight: 700; color: var(--mist) }
-.ear .said { font-family: var(--display); font-size: clamp(22px, 6vw, 30px); line-height: 1.25; color: var(--yellow); word-break: break-word; min-height: 1.25em }
-.ear .meter { height: 14px; border-radius: 999px; background: #000; overflow: hidden; border: 1px solid var(--night-3) }
+.ear .said { font-family: var(--display); font-size: clamp(22px, 6vw, 30px); line-height: 1.25; color: var(--pearl); word-break: break-word; min-height: 1.25em }
+.ear .meter { height: 14px; border-radius: 999px; background: var(--night); overflow: hidden; border: 1px solid var(--night-3) }
 .ear .meter i { display: block; height: 100%; width: 0; border-radius: 999px;
-  background: linear-gradient(90deg, var(--yamabuki), var(--yellow)); transition: width .12s linear }
-.ear[data-s="listening"] { border-color: var(--yellow) }
-.ear[data-s="thinking"] { border-color: var(--yamabuki) }
+  background: linear-gradient(90deg, var(--glass), var(--pearl)); transition: width .12s linear }
+.ear[data-s="listening"] { border-color: var(--pearl) }
+.ear[data-s="thinking"] { border-color: var(--glass) }
 .ear[data-s="thinking"] .said::after { content: "…"; animation: blink 1s infinite }
 .ear[data-s="dropped"] .said { color: var(--mist) }
 
 /* solo play: a pill under the text box */
 .alone { display: block; margin: 16px auto 0; padding: 12px 22px; border-radius: 999px; cursor: pointer;
-  border: 2px solid var(--yamabuki); background: transparent; color: var(--yamabuki); font-family: var(--display);
+  border: 2px solid var(--glass); background: transparent; color: var(--glass); font-family: var(--display);
   font-size: 20px; letter-spacing: .02em }
-.alone[aria-pressed="true"] { background: var(--yamabuki); color: #000 }
-.alone[data-playing="true"] { box-shadow: 0 0 0 6px rgba(255, 225, 53, .28); animation: blink 1.4s infinite }
+.alone[aria-pressed="true"] { background: var(--glass); color: var(--ink) }
+.alone[data-playing="true"] { box-shadow: 0 0 0 6px rgba(92, 205, 180, .3); animation: blink 1.4s infinite }
 .alone-hint { color: var(--mist); font-size: 15px; margin: 8px 0 0 }
 
 /* what you just said, and the card it became */
 .mine { margin: 30px 0 0; text-align: left }
 .mine[hidden] { display: none }
 .mine .tagline { font-size: 15px; font-weight: 700; color: var(--mist); margin: 0 0 -6px 4px }
-.mine .card { border: 2px solid var(--yamabuki) }
-.mine .wait { margin-top: 10px; font-size: 17px; font-weight: 700; color: var(--yamabuki) }
+.mine .card { border: 2px solid var(--glass) }
+.mine .wait { margin-top: 10px; font-size: 17px; font-weight: 700; color: var(--glass) }
 .mine .wait::after { content: "…"; animation: blink 1s infinite }
 @media (prefers-reduced-motion: reduce) { .alone[data-playing="true"] { animation: none } }
 
@@ -92,35 +94,35 @@ button, input { font: inherit }
   background: var(--night-2); font-size: 20px; font-weight: 700; text-align: left }
 .status .dot { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--idle); box-shadow: 0 0 0 5px rgba(255,255,255,.08) }
 .status[data-s="ok"] .dot { background: var(--ok) } .status[data-s="warn"] .dot { background: var(--warn) }
-.status[data-s="bad"] .dot { background: var(--bad) } .status[data-s="busy"] .dot { background: var(--yamabuki); animation: blink 1s infinite }
+.status[data-s="bad"] .dot { background: var(--bad) } .status[data-s="busy"] .dot { background: var(--glass); animation: blink 1s infinite }
 @keyframes blink { 50% { opacity: .35 } }
 .status small { display: block; font-size: 16px; font-weight: 400; color: var(--mist) }
 .type { display: flex; gap: 10px; margin-top: 16px }
 .type input { flex: 1; min-width: 0; padding: 14px 16px; border-radius: 16px; border: 2px solid var(--night-3);
   background: var(--night); color: var(--white); font-size: 17px }
 .type input::placeholder { color: var(--mist); opacity: .8 }
-.type button { padding: 14px 20px; border-radius: 16px; border: 0; background: var(--yellow); color: #000; font-weight: 800; cursor: pointer }
+.type button { padding: 14px 20px; border-radius: 16px; border: 0; background: var(--pearl); color: var(--ink); font-weight: 800; cursor: pointer }
 
 /* pads */
 h2 { font-family: var(--display); font-weight: 400; font-size: 28px; margin: 40px 0 6px }
 .lead { color: var(--mist); margin: 0 0 14px; font-size: 16px }
 .knobs { display: flex; flex-wrap: wrap; gap: 12px 26px; margin-bottom: 14px }
 .knob { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700 }
-.knob input { width: 150px; height: 28px; accent-color: var(--f-yellow) }
-.knob output { min-width: 3em; font-variant-numeric: tabular-nums; color: var(--f-yellow) }
+.knob input { width: 150px; height: 28px; accent-color: var(--glass) }
+.knob output { min-width: 3em; font-variant-numeric: tabular-nums; color: var(--glass) }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px }
 .pad { min-height: 92px; border: 0; border-radius: 18px; padding: 12px 14px; text-align: left; cursor: pointer;
-  color: #000; font-size: 17px; font-weight: 800; line-height: 1.3; display: flex; flex-direction: column;
+  color: var(--ink); font-size: 17px; font-weight: 800; line-height: 1.3; display: flex; flex-direction: column;
   justify-content: space-between; gap: 6px; touch-action: manipulation; box-shadow: 0 6px 0 rgba(0,0,0,.28);
   transition: transform .07s, box-shadow .07s, filter .2s }
 .pad small { font-size: 13px; font-weight: 600; opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .pad:active { transform: translateY(4px); box-shadow: 0 2px 0 rgba(0,0,0,.28) }
 .pad.hit { filter: brightness(1.25) saturate(1.2) }
-.pad.c0 { background: var(--f-yellow) } .pad.c1 { background: var(--f-mint) } .pad.c2 { background: var(--f-sky) }
-.pad.c3 { background: var(--f-orange) } .pad.c4 { background: var(--f-lilac) } .pad.c5 { background: var(--f-coral) }
+.pad.c0 { background: var(--s0) } .pad.c1 { background: var(--s1) } .pad.c2 { background: var(--s2) }
+.pad.c3 { background: var(--s3) } .pad.c4 { background: var(--s4) } .pad.c5 { background: var(--s5) }
 .pad.stock { background: transparent; color: var(--white); border: 2px solid var(--night-3); box-shadow: none; min-height: 72px; font-weight: 700 }
-.pad.stock:hover { border-color: var(--yamabuki) }
-.pad.stock.hit { background: var(--night-3); border-color: var(--yellow) }
+.pad.stock:hover { border-color: var(--glass) }
+.pad.stock.hit { background: var(--night-3); border-color: var(--pearl) }
 .sub { font-size: 18px; font-weight: 700; margin: 26px 0 10px; color: var(--mist) }
 .empty { color: var(--mist); font-size: 17px }
 
@@ -129,30 +131,30 @@ h2 { font-family: var(--display); font-weight: 400; font-size: 28px; margin: 40p
 .live { color: var(--mist); font-size: 15px }
 .card { background: var(--night-2); color: var(--white); border: 1px solid var(--night-3); border-radius: 18px; padding: 16px 18px; margin-top: 14px }
 .card .said { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap }
-.card .text { font-family: var(--display); font-size: 23px; line-height: 1.3; color: var(--yellow) }
+.card .text { font-family: var(--display); font-size: 23px; line-height: 1.3; color: var(--pearl) }
 .card .when { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums }
-.card .meant { margin-top: 4px; font-size: 18px; font-weight: 800; color: var(--yamabuki) }
+.card .meant { margin-top: 4px; font-size: 18px; font-weight: 800; color: var(--glass) }
 .steps { margin: 12px 0 0 6px; border-left: 3px solid var(--night-3); padding-left: 16px }
 .step { position: relative; padding: 4px 0 10px }
 .step::before { content: ""; position: absolute; left: -24px; top: 9px; width: 13px; height: 13px; border-radius: 50%;
   background: var(--night-2); border: 3px solid var(--axis) }
-.step.new::before { border-color: var(--yellow) } .step.reuse::before { border-color: var(--yamabuki) }
-.step .what { font-size: 14px; font-weight: 800; color: var(--yamabuki) }
+.step.new::before { border-color: var(--pearl) } .step.reuse::before { border-color: var(--glass) }
+.step .what { font-size: 14px; font-weight: 800; color: var(--glass) }
 .step .what span { font-weight: 500; color: var(--muted); margin-left: 8px }
 .choice { font-size: 19px; font-weight: 800; margin-top: 2px }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px }
 .chip { background: var(--night-3); color: var(--white); border-radius: 999px; padding: 2px 10px; font-size: 14px; font-variant-numeric: tabular-nums }
-.why { margin-top: 6px; font-size: 16px; color: #E3D9BC }
+.why { margin-top: 6px; font-size: 16px; color: #C6D8D1 }
 .about { font-size: 18px; font-weight: 800 } .name { color: var(--muted); font-size: 14px; margin-left: 8px }
 .err { color: #FF8A80; font-size: 15px; margin-top: 4px }
 .chart { position: relative; margin-top: 8px }
 .chart svg { display: block; width: 100%; height: auto; overflow: visible }
 .chart text { font-size: 12px; fill: var(--muted); font-family: var(--body) }
 .chart .rowname { fill: var(--white); font-size: 13px; font-weight: 700 }
-.tip { position: absolute; pointer-events: none; background: #000; color: var(--white); border: 1px solid var(--yamabuki); border-radius: 10px;
+.tip { position: absolute; pointer-events: none; background: var(--night); color: var(--white); border: 1px solid var(--glass); border-radius: 10px;
   padding: 6px 9px; font-size: 13px; display: none; white-space: nowrap; font-variant-numeric: tabular-nums }
 .tip .t { color: var(--mist) }
-details.table { margin-top: 6px; font-size: 14px; color: #E3D9BC }
+details.table { margin-top: 6px; font-size: 14px; color: #C6D8D1 }
 details.table summary { cursor: pointer; color: var(--muted) }
 details.table table { border-collapse: collapse; margin-top: 4px; font-variant-numeric: tabular-nums }
 details.table td, details.table th { padding: 2px 12px 2px 0; text-align: right; font-weight: 500 }
@@ -241,7 +243,7 @@ const STR = {
     nochart: 'ロボットに入っている動き（グラフなし）', table: '数値で見る', keyend: 'キーの終わり', ease: '移り方',
     chart: '動きの時間変化', src: {chat: 'チャット', voice: '声', radio: 'ラジオ', sound: '物音', button: 'ボタン', pad: 'パッド'},
     padsTitle: 'パッド', speedLbl: '速さ', sizeLbl: '大きさ', stockLbl: 'ロボットに最初から入っている動き',
-    padNote: '叩くとすぐ動きます。色つきはウラシマが自分で作った動き（新しい順）。速さと大きさは色つきの動きにかかります。',
+    padNote: '叩くとすぐ動きます。色つきはウラシマが自分で作った動きで、新しいものほど花の色、古いものほど深い海の色です。速さと大きさは色つきの動きにかかります。',
     noLearned: 'まだありません。話しかけると増えていきます。', playing: n => `${n}！`,
     EASE: {linear: '等速', in: '溜め', out: '余韻', inout: 'なめらか'},
     AXIS: {surge: '前後振り', spread: '開き', yaw: 'ひねり', stride: '歩幅', height: '高さ', pitch: '前上がり', roll: '横傾き', lift: '足上げ'},
@@ -275,7 +277,7 @@ const STR = {
     nochart: 'Built into the robot (no chart)', table: 'Show numbers', keyend: 'Key ends', ease: 'Ease',
     chart: 'Movement over time', src: {chat: 'chat', voice: 'voice', radio: 'radio', sound: 'sound', button: 'button', pad: 'pad'},
     padsTitle: 'Pads', speedLbl: 'Speed', sizeLbl: 'Size', stockLbl: 'Built into the robot',
-    padNote: 'Tap to play right away. Coloured pads are movements Urashima made itself, newest first. Speed and size apply to those.',
+    padNote: 'Tap to play right away. Coloured pads are movements Urashima made itself: the newest in bloom colours, the oldest in deep-sea blue. Speed and size apply to those.',
     noLearned: 'None yet. Talk to Urashima and it will make some.', playing: n => `${n}!`,
     EASE: {linear: 'steady', in: 'wind-up', out: 'settle', inout: 'smooth'},
     AXIS: {surge: 'sweep', spread: 'spread', yaw: 'twist', stride: 'stride', height: 'height', pitch: 'nose up', roll: 'tilt', lift: 'paw lift'},
@@ -352,7 +354,7 @@ function chart(c, id) {
     svg += `<text x="${L - 6}" y="${y0 + H}" text-anchor="end">${fmt(lo)}</text>`;
     const pts = v.map((val, j) => `${x(c.t[j]).toFixed(1)},${y(val).toFixed(1)}`).join(' ');
     svg += `<polyline points="${pts}" fill="none" stroke="var(--line)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-    svg += `<circle class="dot" r="4" cx="0" cy="0" visibility="hidden" fill="var(--line)" stroke="#000" stroke-width="2"/>`;
+    svg += `<circle class="dot" r="4" cx="0" cy="0" visibility="hidden" fill="var(--line)" stroke="var(--night)" stroke-width="2"/>`;
   });
   svg += `<text x="${L}" y="${height - 2}">0 s</text><text x="${W - R}" y="${height - 2}" text-anchor="end">${fmt(T, 2)} s</text>`;
   svg += `<line class="cross" visibility="hidden" x1="0" x2="0" y1="16" y2="${height - 18}" stroke="var(--axis)" stroke-width="1"/>`;
@@ -623,7 +625,6 @@ mic.onclick = () => {
 const tempoIn = $('tempo'), sizeIn = $('size');
 const knobs = () => { $('tempoV').textContent = '×' + fmt(+tempoIn.value); $('sizeV').textContent = fmt(+sizeIn.value) };
 tempoIn.oninput = sizeIn.oninput = knobs; knobs();
-const hue = name => [...name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % 6;
 let padKey = '';
 async function loadPads() {
   const list = await (await fetch('motions', {signal: AbortSignal.timeout(15000)})).json();
@@ -631,9 +632,11 @@ async function loadPads() {
   const key = list.map(m => m.name).join(',');
   if (key === padKey) return;
   padKey = key;
-  const pad = m => `<button class="pad ${m.stock ? 'stock' : 'c' + hue(m.name)}" type="button" data-name="${esc(m.name)}">
-    ${esc(aboutOf[m.name])}<small>${esc(m.name)}</small></button>`;
   const learned = list.filter(m => !m.stock);
+  // the line of life: the list is newest first, so the oldest motion is deep sea (c0), the newest in bloom (c5)
+  const stage = i => learned.length < 2 ? 5 : 5 - Math.round(i * 5 / (learned.length - 1));
+  const pad = (m, i) => `<button class="pad ${m.stock ? 'stock' : 'c' + stage(i)}" type="button" data-name="${esc(m.name)}">
+    ${esc(aboutOf[m.name])}<small>${esc(m.name)}</small></button>`;
   $('learned').innerHTML = learned.length ? learned.map(pad).join('') : `<p class="empty">${STR.noLearned}</p>`;
   $('stock').innerHTML = list.filter(m => m.stock).map(pad).join('');
   drawStatus();

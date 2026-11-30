@@ -208,8 +208,10 @@ Live mic on the page: the ear posts its state to the mind's admin `POST /ear`
 (listening with a 0..1 level every ~0.15 s while the pedal is held, thinking,
 heard + text, dropped); `/latest` carries it as `ear` for 30 s and the page shows it
 under the talk button, polling every 0.3 s while the ear is busy (1.5 s otherwise).
-The mind also turns ear states into OLED faces. The page is black with yamabuki
-(#F8B500) and yellow (#FFE135).
+The mind also turns ear states into OLED faces. The page runs from the deep sea up into the light:
+abyss background (#04161D), sea-glass talk orb and buttons (#5CCDB4), pearl for live text
+(#F1E4BE). Learned pads are coloured by age, oldest deep-sea cyan (#6CBFC8) through sea
+green, seaweed, lichen and amber to the newest in coral (#F4A98E).
 
 Checked: the ear's `/say` → Pi mind (rules, 2 ms) → `motion wave` → `OK MOTION wave`;
 with Claude, ちょっと眠そうだね → new `sleepy_nod_off` (reflex 3.0 s, design 4.7 s
