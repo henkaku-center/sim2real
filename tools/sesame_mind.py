@@ -22,6 +22,12 @@ Settings (backends, models, API keys, which robot to drive) live in
 .sesame-mind/config.json and can be changed while running: GET/POST /config,
 used by the Mind panel on the robot's own page. Keys are never sent back.
 
+A request that names a stock motion and nothing more ("bow") plays it at once. One that
+says more (which paw, which way, "not like that") is interpreted: the reflex is offered the
+stock motions it mentions, the last exchange, and each motion's description with what its
+keys really do (`told`), and may mark the remark as a correction of the motion before it.
+Left and right are the robot's own; which joint is which comes from the manifest (`anatomy`).
+
 Specs move the eight motion-space axes (sim/motion_space.py: surge, spread,
 yaw, stride, height, pitch, roll, lift) as offsets from its centre, or joints
 in internal degrees relative to a manifest pose (`base`):
@@ -50,6 +56,7 @@ from __future__ import annotations
 
 import argparse
 import collections
+import functools
 import gzip
 import json
 import math
@@ -65,7 +72,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -81,7 +88,7 @@ from sesame_remote import Robot, run_lines, start_heartbeat  # noqa: E402
 from sim.manifest import load_manifest  # noqa: E402
 from sim.motions import flatten, load_motions  # noqa: E402
 from sim.voice_motion import FRAME_HZ as BODY_HZ, ProsodyStream, VoiceCpg  # noqa: E402
-from sim.motion_space import AXES, describe, firmware_pose, load_space, project  # noqa: E402
+from sim.motion_space import AXES, decode, describe, firmware_pose, load_space, project  # noqa: E402
 
 FRAME_HZ = 20  # pose frames per second over Wi-Fi
 INTENSITY = ("still", "gentle", "lively", "wild")
@@ -113,6 +120,15 @@ class Decision:
     why: str = ""  # one line of reasoning, shown in the thought log
     considered: int = 0  # how many choices the reflex was offered
     meant: str = ""  # what was probably said, when speech recognition misheard it
+    corrects: bool = False  # the remark says the previous motion was not what was asked for
+
+
+@dataclass(frozen=True)
+class Context:
+    """What a remark leans on besides its own words."""
+    recent: tuple = ()  # the last exchanges, oldest first: {"heard", "did", "about"}
+    stock: tuple = ()  # stock motions the remark mentions, offered to the reflex beside the learned ones
+    heard: str = ""  # the recognised text, when the designer is given the reflex's reading instead
 
 
 # ---------------------------------------------------------------- specs
@@ -152,12 +168,18 @@ def duration(spec):
     return sum(k["ms"] for k in spec["keys"]) / 1000
 
 
+def size(spec, intensity):
+    """How much of a spec's amplitude plays: 0.3..1 with the voice. A `fixed` spec (a stock
+    motion mirrored to the other side) always plays whole, like the firmware motion it copies."""
+    return 1.0 if spec.get("fixed") else 0.3 + 0.7 * intensity
+
+
 def frames(manifest, spec, hz=FRAME_HZ, intensity=0.5, tempo=1.0):
     """`pose` angles (firmware degrees, canonical order, soft-limit clamped) per frame.
     intensity sizes the motion; tempo plays it faster (>1) or slower (<1)."""
     base = manifest.pose_internal(spec.get("base", "stand"))
     center = load_space()["center"]
-    scale = 0.3 + 0.7 * intensity
+    scale = size(spec, intensity)
     tempo = min(max(tempo, TEMPO[0]), TEMPO[1])
     for i in range(int(duration(spec) / tempo * hz) + 1):
         delta = angles(manifest, spec, i * tempo / hz, scale)
@@ -176,7 +198,7 @@ def curve(manifest, spec, intensity=0.5, tempo=1.0, hz=40):
     ends and how it eases. None for firmware motions, whose steps live on the robot."""
     if spec.get("kind") == "firmware":
         return None
-    scale, tempo = 0.3 + 0.7 * intensity, min(max(tempo, TEMPO[0]), TEMPO[1])
+    scale, tempo = size(spec, intensity), min(max(tempo, TEMPO[0]), TEMPO[1])
     times = [i / hz for i in range(int(duration(spec) / tempo * hz) + 1)]
     samples = [angles(manifest, spec, t * tempo, scale) for t in times]
     present = {n for x in samples for n in x}
@@ -224,6 +246,169 @@ def validate(manifest, spec):
         raise ValueError("duration must be in (0, 30] s")
 
 
+# ---------------------------------------------------------------- anatomy
+
+# Left and right are the robot's own, as in the manifest's leg names: a person facing
+# Sesame sees them swapped. Nothing below reads a side from a joint's name.
+LEG_JA = {"front_right": "右前足", "front_left": "左前足", "back_right": "右後ろ足", "back_left": "左後ろ足"}
+NO_PAW = "none"
+SIDES = {"left": ("left", "左", "ひだり"), "right": ("right", "右", "みぎ")}
+
+
+def other(leg, a="left", b="right"):
+    """The manifest leg across the body: other("front_left") = "front_right"."""
+    return leg.replace(a, "\0").replace(b, a).replace("\0", b)
+
+
+def swapped(manifest, spec, a="left", b="right"):
+    """The same joint motion on the other side of the body (or the other end, for front/back).
+    Internal angles mean the same on every leg, because the manifest signs absorb how each
+    servo is mounted, so only the joint names change."""
+    at = {(j.leg, j.role): j.name for j in manifest.joints}
+    partner = {j.name: at[other(j.leg, a, b), j.role] for j in manifest.joints}
+    if spec["kind"] == "osc":
+        return {**spec, "joints": [{**j, "joint": partner[j["joint"]]} for j in spec["joints"]]}
+    return {**spec, "keys": [{**k, "angles": [{**x, "joint": partner[x["joint"]]} for x in k["angles"]]}
+                             for k in spec["keys"]]}
+
+
+def paw_lifts(manifest, spec):
+    """How high each leg's paw gets while a joint spec plays at full size: 1 = pointing
+    straight up, 0 = level with its hip, -1 = straight down (as in stand). {} for other kinds."""
+    if spec.get("kind") not in ("osc", "keys"):
+        return {}
+    base = manifest.pose_internal(spec.get("base", "stand"))
+    feet = [j for j in manifest.joints if j.role == "foot"]
+    lifts = {j.leg: -1.0 for j in feet}
+    if spec["kind"] == "keys":  # eases are monotonic, so each joint peaks at a key (a joint a key leaves out is 0)
+        poses = [{}] + [{a["joint"]: a["deg"] for a in k["angles"]} for k in spec["keys"]]
+    else:
+        poses = [angles(manifest, spec, i / FRAME_HZ) for i in range(int(duration(spec) * FRAME_HZ) + 1)]
+    for delta in poses:
+        for j in feet:
+            lo, hi = manifest.internal_range(j)
+            q = min(max(base[j.name] + math.radians(delta.get(j.name, 0.0)), lo), hi)
+            lifts[j.leg] = max(lifts[j.leg], -math.sin(q))
+    return lifts
+
+
+def raised_paw(manifest, spec, margin=0.3):
+    """The one leg whose paw a joint spec lifts above its hip and clearly above every other
+    paw (a wave, a high five), or None: bows, pushups and gaits lift none, or several alike."""
+    lifts = paw_lifts(manifest, spec)
+    if not lifts:
+        return None
+    top, second = sorted(lifts.values(), reverse=True)[:2]
+    return max(lifts, key=lifts.get) if top > 0 and top - second >= margin else None
+
+
+@functools.lru_cache(maxsize=1)
+def stock_steps():
+    return load_motions()["motions"]
+
+
+def stock_spec(manifest, name):
+    """A stock motion's targets (manifest/motions.yaml) as a keys spec of internal offsets
+    from stand: 100 ms to reach each target, then its wait as holds of at most 2 s."""
+    events = flatten(stock_steps()[name], manifest.raw["poses"])
+    base = manifest.pose_internal("stand")
+    targets = dict(manifest.raw["poses"]["stand"])
+    keys = []
+    for i, event in enumerate(events):
+        targets.update(event.targets_deg)
+        offsets = [{"joint": j.name, "deg": round(math.degrees(
+            manifest.to_internal(j, targets[j.name]) - base[j.name]), 6)} for j in manifest.joints]
+        keys.append({"ms": 100, "angles": offsets})
+        wait = events[i + 1].time_ms - event.time_ms if i + 1 < len(events) else 200
+        while wait > 0:
+            keys.append({"ms": min(wait, 2000), "angles": offsets})
+            wait -= keys[-1]["ms"]
+    return {"kind": "keys", "base": "stand", "keys": keys}
+
+
+_PAWS = {}  # name -> (the spec it was computed for, paw): the reflex asks for every motion on every remark
+
+
+def motion_paw(manifest, name, item):
+    """The paw a library motion really raises, from its keys (stock: from motions.yaml)."""
+    spec = item["spec"]
+    if name not in _PAWS or _PAWS[name][0] is not spec:
+        joints = stock_spec(manifest, spec["name"]) if spec["kind"] == "firmware" else spec
+        _PAWS[name] = (spec, raised_paw(manifest, joints))
+    return _PAWS[name][1]
+
+
+def label_side(*labels):
+    """"left" or "right" when a motion's name and description name exactly one side."""
+    text = " ".join(labels).lower()
+    words = set(re.findall(r"[a-z]+", text))
+    said = [side for side, (en, *ja) in SIDES.items() if en in words or any(w in text for w in ja)]
+    return said[0] if len(said) == 1 else None
+
+
+def told(manifest, name, item):
+    """A motion as the models are told about it: its description, then what its keys really
+    do. A name is only what the designer called it; `right_paw_high_five` once raised the left."""
+    try:
+        paw = motion_paw(manifest, name, item)
+    except (KeyError, TypeError, ValueError):
+        paw = None
+    kind = item["spec"]["kind"]
+    fact = (f"実際に上がるのは{LEG_JA[paw]}" if paw else
+            "低い構えの全身の動き。脚を高く上げたり深く折ったりはしない" if kind.startswith("axes") else "")
+    return item["about"] + (f"［{fact}］" if fact else ""), paw
+
+
+def reusable(manifest, name, item):
+    """False for learned motions the reflex must not answer with: ones a visitor rejected,
+    and ones whose label names one side while their keys raise a paw on the other. They stay
+    in the library and on the pads."""
+    if item.get("rejected"):
+        return False
+    paw, side = told(manifest, name, item)[1], label_side(name, item["about"])
+    return not (paw and side and side not in paw)
+
+
+def anatomy(manifest):
+    """The body plan as the designer reads it, from the manifest: which joint moves which
+    leg, where it is in stand and how far it can go from there."""
+    base, at = manifest.pose_internal("stand"), {(j.leg, j.role): j.name for j in manifest.joints}
+    rows = []
+    for j in manifest.joints:
+        lo, hi = (round(math.degrees(x - base[j.name])) for x in manifest.internal_range(j))
+        rows.append(f"- {j.name}: {j.leg}（{LEG_JA[j.leg]}）の {j.role}。stand = "
+                    f"{round(math.degrees(base[j.name])):+d}、stand からの差分 {lo:+d}〜{hi:+d}")
+    legs = list(dict.fromkeys(j.leg for j in manifest.joints))
+    pairs = ", ".join(f"{j.name}↔{at[other(j.leg), j.role]}" for j in manifest.joints if "right" in j.leg)
+    diagonal = ", ".join(f"{leg} ↔ {other(other(leg), 'front', 'back')}" for leg in legs if "front" in leg)
+    centre = decode(load_space()["center"], manifest)
+    foot = next(j for j in manifest.joints if j.role == "foot")
+    crouch, stand = round(centre[foot.name]), round(math.degrees(base[foot.name]))
+    feet = lambda end: "・".join(j.name for j in manifest.joints if j.role == "foot" and end in j.leg)  # noqa: E731
+    return f"""
+## 体のつくり（manifest/robot.yaml から）
+左右はいつもセサミ自身から見た向きです（向かい合う人から見ると逆に見えます）。「右手」「右の手」"right hand" は
+セサミ自身の右前足（front_right）、「左手」は左前足（front_left）です。話し手が「私から見て」と言ったときだけ逆に読みます。
+関節名の R はセサミ自身の右、L は左。番号は前後の順ではありません（foot は {feet("front")} が前足、{feet("back")} が後ろ足）。必ずこの表で確かめてください。
+{chr(10).join(rows)}
+角度はどの脚でも同じ意味です（サーボの取り付け向きは変換済み）:
+- hip は脚を水平に振る。+ で外へ開く（前脚は前へ、後脚は後ろへ）、0 = 真横
+- foot は足先の板を上下に振る。+90 = 真下（体を支える）、0 = 水平、-90 = 真上。stand からの負の差分で足が上がる
+- 同じ数値は左右・前後で鏡写しの形になる。左右を入れ替えるには関節名を {pairs} と入れ替え、数値はそのまま
+- 一本の足を高く上げるときは、対角の足（{diagonal}）の foot を -80 ほど倒して体をそちらへ預け、
+  残りの2本の hip で支える（下の wave の例）。シミュレーションでは、支えなしで上げると上げた足の側へ倒れる
+raised_paw には、この動きが高く上げて見せる一本の足（{" / ".join(legs)}）を書きます。おじぎ・全身の動き・歩行などは
+{NO_PAW}。頼まれた左右と raised_paw と keys / osc の関節を、上の表で必ず一致させてください。
+
+## axes の構えは stand ではない
+axes / axes_keys は stand ではなく動作空間の中心姿勢のまわりで動きます。中心姿勢の foot は {crouch:+d}（stand は {stand:+d}）で、
+足先の板を {stand - crouch}° 寝かせた低い構えです。再生すると、まず stand からこの構えに沈み、終わると stand に立ち上がります。
+だから振幅の小さい axes の動きは、遠目にはどれも「しゃがんで、少し揺れて、立つ」に見えます。立った姿から始まる身ぶり、
+脚の形が変わる身ぶり、名前のある動き（おじぎ、手を振る、かわいいポーズ、腕立て）は keys / osc（base: stand）で作ってください。
+axes は歩く・曲がる、低い構えが似合う気持ち（おびえる、様子をうかがう）、胴体のゆっくりした揺れに向いています。
+"""
+
+
 # ---------------------------------------------------------------- library and memory
 
 
@@ -240,15 +425,44 @@ def firmware_motions():
     return list(yaml.safe_load((ROOT / "manifest/motions.yaml").read_text())["motions"])
 
 
-class Library:
-    """Named motions: firmware built-ins plus designed specs (JSON on disk)."""
+@functools.lru_cache(maxsize=1)
+def robot_manifest():
+    return load_manifest()
 
-    def __init__(self, path=None):
+
+def mirrored_stock(manifest):
+    """Stock motions on the robot's other side: the firmware's wave raises the front-left paw,
+    so a right-hand wave is the same targets with every joint swapped for its left/right
+    partner, streamed as poses. Computed from the manifest; no model is involved."""
+    return {"wave_right": {"about": "右の前足で手を振る", "builtin": "wave_right",
+                           "spec": {**swapped(manifest, stock_spec(manifest, "wave")), "fixed": True}}}
+
+
+def is_stock(item):
+    """Firmware motions and their mirrors: always there, never saved, never rejected."""
+    return item["spec"]["kind"] == "firmware" or bool(item.get("builtin"))
+
+
+class Library:
+    """Named motions: firmware built-ins, their mirrors, and designed specs (JSON on disk)."""
+
+    def __init__(self, path=None, manifest=None):
         self.path = path
         self.items = {m: {"about": BUILTIN_ABOUT.get(m, f"built-in {m}"), "spec": {"kind": "firmware", "name": m}}
                       for m in firmware_motions()}
         if path and path.exists():
             self.items.update(json.loads(path.read_text()))
+        for name, item in mirrored_stock(manifest or robot_manifest()).items():
+            while name in self.items:  # a learned motion already has this name, and keeps it
+                name += "_stock"
+            self.items[name] = item
+
+    def stock_name(self, name):
+        """The library name of a stock motion (a firmware motion or a mirror), or None."""
+        item = self.items.get(name)
+        if item and (item["spec"]["kind"] == "firmware" or item.get("builtin") == name):
+            return name
+        return next((n for n, v in self.items.items() if v.get("builtin") == name), None)
 
     def names(self):
         return list(self.items)
@@ -262,10 +476,31 @@ class Library:
         while name in self.items:
             name, n = f"{base}_{n}", n + 1
         self.items[name] = {"about": about, "spec": spec}
-        if self.path:
-            learned = {n: v for n, v in self.items.items() if v["spec"]["kind"] != "firmware"}
-            self.path.write_text(json.dumps(learned, ensure_ascii=False, indent=1))
+        self.save()
         return name
+
+    def reject(self, name, heard):
+        """Keep a learned motion (the pads still play it) but never answer with it again:
+        a visitor said it was not what they asked for. False for stock and unknown names."""
+        item = self.items.get(name)
+        if not item or is_stock(item):
+            return False
+        item["rejected"] = heard
+        self.save()
+        return True
+
+    def save(self):
+        """Whole file through a synced temporary and a rename: the exhibition Pi loses power
+        without warning, and a half-written library would not load again."""
+        if not self.path:
+            return
+        learned = {n: v for n, v in self.items.items() if not is_stock(v)}
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        with tmp.open("w", encoding="utf-8") as f:
+            f.write(json.dumps(learned, ensure_ascii=False, indent=1))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, self.path)
 
 
 class Memory:
@@ -312,27 +547,73 @@ def spoken_tempo(text):
     return 1.0
 
 
-# A stock motion asked for by name is played as it is, without a model call: visitors
-# who say "bow" expect the bow they know, and the answer starts at once. Anything else
-# still goes to the reflex. English needs whole words (not elbow, microwave).
+# A stock motion asked for by name, and nothing more, is played as it is without a model
+# call: visitors who say "bow" expect the bow they know, and the answer starts at once.
+# English needs whole words (not elbow, microwave). Each entry: the motion a bare request
+# plays, its left and right forms if it has them, the stock motions offered to the reflex
+# when the request says more, the words that name it, and wider words that only count
+# with a side ("turn right") or make the offer.
+WAVES = {"left": "wave", "right": "wave_right"}  # by the paw each really raises (tests check)
+TURNS = {"left": "turn_left", "right": "turn_right"}
 STOCK_REQUESTS = (
-    ("stand", re.compile(r"\bstand(?:ing)?\b|立って|立ち上が|たって")),
-    ("bow", re.compile(r"\bbow(?:ing|s)?\b|おじぎ|お辞儀")),
-    ("wave", re.compile(r"\bwav(?:e|es|ing)\b|手を振|手をふ")),
-    ("turn_left", re.compile(r"\b180\b|one[ -]eighty|\bturn(?:ing)? around\b|\brotat(?:e|es|ing|ion)\b|\bspin\b"
-                             r"|回って|回転|振り向")),
+    ("stand", None, ("stand",), re.compile(r"\bstand(?:ing)?\b|立って|立ち上が(?:って|る|れ)?|たって"), None),
+    ("bow", None, ("bow",), re.compile(r"\bbow(?:ing|s)?\b|おじぎ|お辞儀"), None),
+    ("wave", WAVES, ("wave", "wave_right"), re.compile(r"\bwav(?:e|es|ing)\b|手を(?:振|ふ)(?:って|る|れ)?"), None),
+    ("cute", None, ("cute",), re.compile(r"\bcute pose\b|(?:かわいい|可愛い)ポーズ"), None),
+    ("pushup", None, ("pushup",), re.compile(r"\bpush[- ]?ups?\b|腕立て(?:伏せ)?"), None),
+    ("turn_left", TURNS, ("turn_left", "turn_right"),
+     re.compile(r"\b180\b|one[ -]eighty|\bturn(?:ing)? around\b|\brotat(?:e|es|ing|ion)\b|\bspin\b"
+                r"|回って|回転|振り向(?:いて|く|け)?"),
+     re.compile(r"\bturn|回(?:っ|る|れ|り)|まわ(?:っ|る|れ|り)|向きを")),
 )
+# Words that add nothing to a named request. Whatever else a sentence holds (how often, how,
+# "the other way", "not like that") is something the shortcut would drop, so the sentence
+# goes to the reflex instead: an unknown word costs a model call, not a wrong motion.
+FILLER = re.compile(
+    r"\b(?:sesame|please|now|hey|hi|hello|ok(?:ay)?|can|could|would|will|you|do|give|make|take|show|let's|lets"
+    r"|me|us|a|an|the|for|to|at|everyone|everybody|just|and|then|go|up|down|it|some|degrees?|turn|around)\b"
+    r"|セサミ|せさみ|してください|して下さい|ください|下さい|お願いします|お願いね|お願い|しましょう|しよう|してみて|してくれる"
+    r"|してくれ|みんなに|皆に|ちょっと|くるっと|ぐるっと|して|みて|って|を|て|ね|よ|[\W_]+")
+# One side, said plainly ("with your right hand", 右の手で, 左に): the robot's own left or right.
+SIDED = re.compile(r"\b(?:left|right|with|using|on|your|hand|paw|arm|side)\b|左|右|ひだり|みぎ|前足|手|側|の|で|に|へ")
+NEGATED = re.compile(r"\b(?:don't|do not|never)\b|ないで|やめて")
+
+
+def stock_offer(text, library):
+    """(the stock motion a request names, whether it says nothing more than the name and at
+    most one side, the stock motions it mentions). A negated request names nothing: it is
+    interpreted, not matched."""
+    text = text.lower()
+    if NEGATED.search(text):
+        return None, False, ()
+    name, bare, family = None, False, []
+    for default, sides, group, pattern, wider in STOCK_REQUESTS:
+        named = bool(pattern.search(text))
+        if not library.stock_name(default) or not (named or (wider and wider.search(text))):
+            continue
+        family += [n for n in map(library.stock_name, group) if n and n not in family]
+        if name is not None:
+            continue
+        rest = pattern.sub(" ", text)
+        side = sides and label_side(rest)
+        if named and not FILLER.sub("", rest):
+            name, bare = default, True
+        elif side and library.stock_name(sides[side]) and not FILLER.sub("", SIDED.sub(" ", rest)):
+            name, bare = library.stock_name(sides[side]), True
+        elif named:
+            name = default
+    return name, bare, tuple(family)
+
+
+def squashed(text):
+    """Text without case, spaces and punctuation, to tell a rereading from the same words."""
+    return re.sub(r"[\W_]+", "", text.lower())
 
 
 def stock_request(text, library):
-    """The stock motion a request names directly, or None."""
-    text = text.lower()
-    if re.search(r"\b(?:don't|do not|never)\b|ないで|やめて", text):
-        return None  # Interpret negation instead of taking the keyword shortcut.
-    for name, pattern in STOCK_REQUESTS:
-        if name in library.items and pattern.search(text):
-            return name
-    return None
+    """The stock motion a request names and says nothing more about, or None."""
+    name, bare, _ = stock_offer(text, library)
+    return name if bare else None
 
 
 class RuleReflex:
@@ -413,7 +694,7 @@ class JevReflex:
 MISHEARD = """\
 聞こえたことは音声認識を通っているので、聞き間違いや変な漢字を含むことがあります
 （実際の例: 「ボーン踊り」「ボウ踊り」→盆踊り、「5気振り」→ゴキブリ、「よっ払って」→酔っ払って、
-「全頭部用」→伝統舞踊）。そのままでは意味が通らないときは、音の近い言葉で意味が通るように
+「全頭部用」→伝統舞踊、"Do a bowel." → "Do a bow."、"Do a cute pause." → "Do a cute pose."）。そのままでは意味が通らないときは、音の近い言葉で意味が通るように
 読み直してから考えてください。
 """
 
@@ -435,6 +716,7 @@ osc / keys は axes と同じく自由に選べます。下の例は語彙であ
 角度は基準姿勢（base）からの差分で、内部座標の度数です（0 = 基準のまま）。
 - osc: 関節の周期運動（joints）。keys: 関節のキーポーズの列（angles）
 実際の動きは指定の 0.3〜1 倍（声の勢いで変わる）です。使わない種類の欄は空配列か0にしてください。
+左右を言われたら（右の手、left paw など）、それはセサミ自身の左右です。下の「体のつくり」の表で関節を選んでください。
 name は英小文字とアンダースコア。about（20字、英語なら8語以内）と why は、聞こえた言葉と同じ言語で
 書いてください（英語で話しかけられたら英語）。why には、どういう気持ちや様子をどう体で表したか
 （緩急の付け方も）を60字（英語なら30語）以内で書きます。
@@ -460,6 +742,7 @@ def design_schema(manifest):
         "name": {"type": "string"},
         "about": {"type": "string"},
         "why": {"type": "string"},
+        "raised_paw": {"type": "string", "enum": [NO_PAW, *dict.fromkeys(j.leg for j in manifest.joints)]},
         "kind": {"type": "string", "enum": ["axes", "axes_keys", "osc", "keys"]},
         "base": {"type": "string", "enum": list(manifest.raw["poses"])},
         "hz": num, "seconds": num,
@@ -489,60 +772,90 @@ def spec_of(design):
     return design["name"], design["about"], spec
 
 
+def on_declared_paw(manifest, spec, declared):
+    """A design names the paw it raises (`raised_paw`) and, separately, moves joints. When
+    its keys raise another paw, the name wins and the motion moves to that leg: which paw was
+    asked for comes from the request's words, which the models read well, while a wrong joint
+    letter is the mistake they make. Returns (spec, the leg it was moved from or None)."""
+    if declared not in {j.leg for j in manifest.joints}:
+        return spec, None
+    try:
+        validate(manifest, spec)
+        actual = raised_paw(manifest, spec)
+    except (ValueError, KeyError, TypeError):  # Mind.invent validates again and reports it
+        return spec, None
+    if actual in (None, declared):
+        return spec, None
+    for a, b in (("left", "right"), ("front", "back")):
+        if (a in actual) != (a in declared):
+            spec = swapped(manifest, spec, a, b)
+    return spec, actual
+
+
+# (stock motion, mirrored left/right?, what was heard, why). The why names the joints so the
+# example teaches which leg is which; tests check each against the keys and in MuJoCo.
 DESIGN_EXAMPLES = (
-    ("bow", "Give a deep, grateful bow.", "Fold the front legs, hold the low silhouette, then return."),
-    ("wave", "Greet someone with one paw.", "Lift and alternate one paw; keep the greeting visibly distinct from a body sway."),
-    ("pushup", "Show your strength with pushups.", "Alternate front-leg flexion and extension, then stand."),
-    ("cute", "You are delighted to see your friend.", "Use the playful pose and alternating feet as a vocabulary for delight."),
-    ("shrug", "You are confused: where did it go?", "Raise and lower the shoulders, with a readable pause of uncertainty."),
+    ("bow", False, "Give a deep, grateful bow.", "Fold the front legs, hold the low silhouette, then return."),
+    ("wave", False, "Greet someone with one paw.",
+     "No side was asked for, so the stock side: L3 (front-left foot) swings straight up and waves. "
+     "R4 (back-right foot, its diagonal) folds so the body leans back onto it; R1 and L2 hips brace."),
+    ("wave", True, "右の手を振って。",
+     "右の手＝セサミ自身の右前足。左前足の wave の関節名を左右入れ替えた形: R3 を真上に上げて振り、"
+     "対角の L4 を倒して体を預け、L1 と R2 の hip で支える。"),
+    ("pushup", False, "Show your strength with pushups.", "Alternate front-leg flexion and extension, then stand."),
+    ("cute", False, "You are delighted to see your friend.",
+     "Use the playful pose and alternating feet as a vocabulary for delight."),
+    ("shrug", False, "You are confused: where did it go?",
+     "Raise and lower the shoulders, with a readable pause of uncertainty."),
 )
 
 
-def stock_design_example(manifest, name, why):
+def stock_design_example(manifest, name, why, mirror=False):
     """Reference target silhouettes as internal-offset keys, not firmware degrees.
 
     The reference's instantaneous target changes become 100 ms transitions;
     its waits remain holds. These are prompt examples, not a claim that the
     interpolated/scaled playback is physically identical to stock firmware.
+    `mirror` gives the same motion on the robot's other side.
     """
-    doc = load_motions()
-    events = flatten(doc["motions"][name], manifest.raw["poses"])
-    base = manifest.pose_internal("stand")
-    targets = dict(manifest.raw["poses"]["stand"])
-    keys = []
-
-    def key(ms, angles):
-        keys.append({"ms": ms, "ease": "linear", "axes": [], "angles": angles})
-
-    for i, event in enumerate(events):
-        targets.update(event.targets_deg)
-        offsets = [{"joint": j.name, "deg": round(math.degrees(
-            manifest.to_internal(j, targets[j.name]) - base[j.name]), 6)} for j in manifest.joints]
-        key(100, offsets)
-        wait = events[i + 1].time_ms - event.time_ms if i + 1 < len(events) else 200
-        while wait > 0:
-            hold = min(wait, 2000)
-            key(hold, offsets)
-            wait -= hold
-    design = {"name": name + "_reference", "about": BUILTIN_ABOUT[name], "why": why,
-              "kind": "keys", "base": "stand", "hz": 0, "seconds": 0,
-              "axes": [], "joints": [], "keys": keys}
+    spec = stock_spec(manifest, name)
+    if mirror:
+        spec = swapped(manifest, spec)
+    paw = raised_paw(manifest, spec)
+    side = f"_{'right' if 'right' in paw else 'left'}" if mirror and paw else ""
+    about = BUILTIN_ABOUT[name] + (f"（{LEG_JA[paw]}）" if mirror and paw else "")
+    design = {"name": f"{name}{side}_reference", "about": about, "why": why, "raised_paw": paw or NO_PAW,
+              "kind": "keys", "base": "stand", "hz": 0, "seconds": 0, "axes": [], "joints": [],
+              "keys": [{"ms": k["ms"], "ease": "linear", "axes": [], "angles": k["angles"]} for k in spec["keys"]]}
     validate(manifest, spec_of(design)[2])
     return design
 
 
+def example_designs(manifest):
+    return [{"heard": heard, "answer": stock_design_example(manifest, name, why, mirror)}
+            for name, mirror, heard, why in DESIGN_EXAMPLES]
+
+
 def design_examples(manifest):
-    examples = [{"heard": heard, "answer": stock_design_example(manifest, name, why)}
-                for name, heard, why in DESIGN_EXAMPLES]
     return ("\nReference input/output examples derived from manifest/motions.yaml "
             "(Dorian Todd / sesame-robot, Apache-2.0). Their joint targets are converted "
             "to INTERNAL offsets from stand, including mirrored joint signs. "
             "Timing is adapted to keys: 100 ms transitions plus the reference holds. "
             "These show target silhouettes, not validated stability or exact firmware playback. "
             "At intensity 1 the target amplitude is full; lower intensity scales it. "
+            "Each raised_paw is computed from the keys: the stock wave raises the robot's own LEFT front paw, "
+            "and the mirrored example shows the same wave on its RIGHT. "
             "Invent, combine, or replace these ideas for the request; do not reduce every emotion "
             "to the same sway. Never treat an existing motion's name as proof it has a suitable silhouette.\n"
-            + json.dumps(examples, ensure_ascii=False, separators=(",", ":")))
+            + json.dumps(example_designs(manifest), ensure_ascii=False, separators=(",", ":")))
+
+
+def recent_text(context):
+    """The last exchanges as the models read them, or ""."""
+    if not context or not context.recent:
+        return ""
+    return "直前のやりとり（古い順）:\n" + "\n".join(
+        f"- 「{r['heard']}」→ {r['did']}" + (f"（{r['about']}）" if r["about"] else "") for r in context.recent) + "\n"
 
 
 class ClaudeBrain:
@@ -607,16 +920,31 @@ class LocalBrain:
 class Designer:
     """New motions and rumination from any brain."""
 
-    def __init__(self, brain, manifest):
-        self.brain, self.schema = brain, design_schema(manifest)
-        self.by = brain.by
-        self.system = DESIGN_SYSTEM + design_examples(manifest)
+    contextual = True  # design() takes the Context of the remark
 
-    def design(self, moment, library, notes=""):
-        user = (f"メモ:\n{notes or '（まだない）'}\n\n既にある動き: {', '.join(library.names())}\n\n"
-                f"聞こえたこと（{moment.source}）:「{moment.text}」")
+    def __init__(self, brain, manifest):
+        self.brain, self.manifest, self.schema = brain, manifest, design_schema(manifest)
+        self.by = brain.by
+        self.system = DESIGN_SYSTEM + anatomy(manifest) + design_examples(manifest)
+
+    def design(self, moment, library, notes="", context=None):
+        recent = recent_text(context)
+        if recent:
+            recent += ("今回の言葉が直前の動きへの訂正・やり直しなら、同じ動きを繰り返さず、言われた点"
+                       "（左右、向き、大きさなど）を直した動きを作ってください。［実際…］は関節から計算した事実です。\n\n")
+        reread = (f"\n（音声認識の元の文は「{context.heard}」。上はその読み直しです。読み直した文に従ってください）"
+                  if context and context.heard else "")
+        user = (f"メモ:\n{notes or '（まだない）'}\n\n既にある動き: {', '.join(library.names())}\n\n{recent}"
+                f"聞こえたこと（{moment.source}）:「{moment.text}」{reread}")
         design = json.loads(self.brain.ask(self.system, user, self.schema))
-        return (*spec_of(design), str(design.get("why", "")))
+        name, about, spec = spec_of(design)
+        why = str(design.get("why", ""))
+        spec, moved = on_declared_paw(self.manifest, spec, design.get("raised_paw"))
+        if moved:
+            print(f"  (designer) {name}: its keys raised {moved}, it says {design['raised_paw']}; "
+                  "moved the motion to the leg it names", flush=True)
+            why += f" [{moved} → {design['raised_paw']}]"
+        return name, about, spec, why
 
     def ruminate(self, recent, notes=""):
         events = "\n".join(json.dumps(e, ensure_ascii=False) for e in recent)
@@ -638,42 +966,67 @@ meant には、読み直した後の文を書いてください（聞き間違�
 既存の動きは名前だけでなく説明と要求を比較してください。大きくかがむ要求に小さなうなずきを
 流用しないでください。適した動きがなければ new とし、感情の違いを保ってください。
 明示的な「動かないで」は none です。
+左右はいつもセサミ自身から見た向きです（「右手」「右の手」= セサミの右前足）。説明の後ろの［実際…］は、その動きの
+関節から計算した事実です。名前や説明と食い違うときは［実際…］を信じ、頼まれた左右や向きと合わない動きは選ばないでください。
+「標準の動き」と付いたものは、最初から体に入っている動きです。頼まれたことにそのまま当てはまるときだけ選びます
+（例: 「左手を振って」に、実際に左前足が上がる wave）。左右・向きが合う標準の動きがあればそれを、なければ new にします。
+turn_left と turn_right は互いに逆向きに回る標準の動きで、名前の左右はセサミ自身から見た向きです。
+「直前のやりとり」があれば、今回の言葉をその続きとして読んでください。「逆に」"the other way" は直前の動きの逆です
+（直前が turn_left なら turn_right）。直前の動きが頼んだものと違っていた、と言われているとき（「違う」「そっちじゃなくて」
+「左じゃなくて右」"no, the other paw" など。言い方は自由）は corrects を true にし、直前と同じ動きは選ばないでください。
+言い直しや別の頼みごと、「もっと大きく」のような調整は corrects ではありません（false）。
 解釈の例（対応する既存の動きがない場合）:
 入力: "Thank them with a deep, grateful bow."
-出力: {"action":"new","intensity":1,"tempo":0.7,"addressed":1,"why":"Deep bow with a clear hold, not a small nod","meant":"Thank them with a deep, grateful bow."}
+出力: {"action":"new","intensity":1,"tempo":0.7,"addressed":1,"why":"Deep bow with a clear hold, not a small nod","meant":"Thank them with a deep, grateful bow.","corrects":false}
 入力: "You are shy but happy to meet them."
-出力: {"action":"new","intensity":0.65,"tempo":0.8,"addressed":1,"why":"Hesitate, offer a greeting, then settle","meant":"You are shy but happy to meet them."}
+出力: {"action":"new","intensity":0.65,"tempo":0.8,"addressed":1,"why":"Hesitate, offer a greeting, then settle","meant":"You are shy but happy to meet them.","corrects":false}
 入力: "Do not move; this is a connection test."
-出力: {"action":"none","intensity":0,"tempo":1,"addressed":1,"why":"Explicit request to remain still","meant":"Do not move; this is a connection test."}
+出力: {"action":"none","intensity":0,"tempo":1,"addressed":1,"why":"Explicit request to remain still","meant":"Do not move; this is a connection test.","corrects":false}
+入力: 直前「右の手でハイタッチして」→ paw_high_five（前足でハイタッチ［実際に上がるのは左前足］）。今回「いや、左じゃなくて右の手で」
+出力: {"action":"new","intensity":0.7,"tempo":1,"addressed":1,"why":"直前は左前足だった。右前足で作り直す","meant":"いや、左じゃなくて右の手で","corrects":true}
 """ + "\n" + MISHEARD
 
 
 class LLMReflex:
     """Answers with motions it designed itself; the stock (firmware) motions are left out
-    unless use_stock, so the robot keeps inventing instead of falling back on them."""
+    unless use_stock or the remark mentions them (Context.stock), so the robot keeps
+    inventing instead of falling back on them. Learned motions that were rejected, or whose
+    label contradicts their keys, are not offered (`reusable`)."""
+    contextual = True  # decide() takes the Context of the remark
 
-    def __init__(self, brain, use_stock=False):
+    def __init__(self, brain, use_stock=False, manifest=None):
         self.brain, self.by, self.use_stock = brain, f"llm:{brain.by}", use_stock
+        self.manifest = manifest or robot_manifest()
 
-    def decide(self, moment, library, notes=""):
-        menu = {n: v["about"] for n, v in library.items.items()
-                if self.use_stock or v["spec"]["kind"] != "firmware"}
+    def menu(self, library, stock=()):
+        menu = {}
+        for n, v in library.items.items():
+            if (is_stock(v) and not (self.use_stock or n in stock)) or not reusable(self.manifest, n, v):
+                continue
+            menu[n] = told(self.manifest, n, v)[0] + ("［標準の動き］" if is_stock(v) else "")
+        return menu
+
+    def decide(self, moment, library, notes="", context=None):
+        menu = self.menu(library, context.stock if context else ())
         options = list(menu) + [NEW, NONE]
         schema = {"type": "object", "additionalProperties": False,
-                  "required": ["action", "intensity", "tempo", "addressed", "why", "meant"],
+                  "required": ["action", "intensity", "tempo", "addressed", "why", "meant", "corrects"],
                   "properties": {"action": {"type": "string", "enum": options}, "intensity": {"type": "number"},
                                  "tempo": {"type": "number"}, "addressed": {"type": "number"},
-                                 "why": {"type": "string"}, "meant": {"type": "string"}}}
+                                 "why": {"type": "string"}, "meant": {"type": "string"},
+                                 "corrects": {"type": "boolean"}}}
+        # typed and page-transcribed remarks carry no measured loudness: 0 there is "unknown", and
+        # shown as 音量 0 the reflex took it for silence and dropped real speech
+        heard = f", 音量 {moment.loudness:.0f}" if moment.loudness > 0 else ""
         user = (f"これまでに作った動き: {json.dumps(menu, ensure_ascii=False) if menu else '（まだない）'}\n"
-                f"メモ: {notes[-800:]}\n"
-                f"聞こえたこと（{moment.source}, 音量 {moment.loudness:.0f}{', 急な音' if moment.onset else ''}）:"
-                f"「{moment.text}」")
+                f"メモ: {notes[-800:]}\n{recent_text(context)}"
+                f"聞こえたこと（{moment.source}{heard}{', 急な音' if moment.onset else ''}）:「{moment.text}」")
         d = json.loads(self.brain.ask(REFLEX_SYSTEM, user, schema))
         return Decision(d["action"] if d["action"] in options else NONE,
                         min(1.0, max(0.0, float(d["intensity"]))), float(d["addressed"]), by=self.by,
                         tempo=min(max(float(d.get("tempo", 1.0)), TEMPO[0]), TEMPO[1]),
                         why=str(d.get("why", "")), considered=len(options),
-                        meant=str(d.get("meant", "")).strip()[:200])
+                        meant=str(d.get("meant", "")).strip()[:200], corrects=d.get("corrects") is True)
 
 
 # ---------------------------------------------------------------- settings
@@ -751,7 +1104,7 @@ def build(settings, manifest):
     if v["reflex"] == "jev":
         reflex = JevReflex(v["jev_url"], os.environ.get("TYPESAFE_API_KEY"), v["jev_model"])
     elif v["reflex"] == "llm":
-        reflex = LLMReflex(brain_of(settings, v["reflex_brain"], v["claude_reflex_model"]))
+        reflex = LLMReflex(brain_of(settings, v["reflex_brain"], v["claude_reflex_model"]), manifest=manifest)
     else:
         reflex = RuleReflex()
     designer = None if v["designer"] == "none" else Designer(brain_of(settings, v["designer"], v["claude_model"]),
@@ -1144,24 +1497,64 @@ class Mind:
         """Stand now (the stock motion)."""
         return self.play("stand", source=source)
 
+    RECENT_S = 180.0  # how long a remark may still be about the motion before it
+
+    def context(self, stock=()):
+        """The last two exchanges, if recent, and the stock motions this remark mentions."""
+        recent = []
+        for e in self.memory.recent(2):
+            did = str(e.get("did", ""))
+            if not e.get("text") or did.startswith("body:") or self.clock() - e.get("t", 0) > self.RECENT_S:
+                continue
+            item = self.library.items.get(did)
+            recent.append({"heard": e.get("meant") or e["text"], "did": did,
+                           "about": told(self.spine.manifest, did, item)[0] if item else ""})
+        return Context(tuple(recent), tuple(stock))
+
     def handle(self, moment):
         if self.body.mode != "off":
             return self.handle_body(moment)
         t0 = self.active_at = time.monotonic()
         if moment.text:
             self.cue("thinking")
-        named = stock_request(moment.text, self.library) if moment.text else None
-        early = None if named else self.design_early(moment)
+        named, bare, family = stock_offer(moment.text, self.library) if moment.text else (None, False, ())
+        contextual = getattr(self.reflex, "contextual", False)
+        if named and not bare and contextual:
+            named = None  # the request says more than the name (which paw, which way): interpret it
+        context = self.context(family)
+        by_name = lambda name: Decision(name, 0.6, 1.0, by="stock", why="asked for by name")  # noqa: E731
+        early = None if named else self.design_early(moment, context)
         try:
-            decision = (Decision(named, 0.6, 1.0, by="stock", why="asked for by name") if named
-                        else self.reflex.decide(moment, self.library, self.memory.notes))
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            decision = by_name(named) if named else (
+                self.reflex.decide(moment, self.library, self.memory.notes, context=context) if contextual
+                else self.reflex.decide(moment, self.library, self.memory.notes))
+        except Exception as e:  # an outage (the SDK's errors are not OSError) must not stop the robot listening
             print(f"(reflex {self.reflex.by}) {e}; falling back to rules", file=sys.stderr)
-            decision = RuleReflex().decide(moment, self.library)
+            fallback = stock_offer(moment.text, self.library)[0] if moment.text else None
+            decision = by_name(fallback) if fallback else RuleReflex().decide(moment, self.library)
+        reread = bool(decision.meant) and squashed(decision.meant) != squashed(moment.text)
+        if reread and (meant := stock_request(decision.meant, self.library)):
+            # the reflex read misheard speech back as a plain request for a stock motion
+            # ("Do a bowel." -> "Do a bow."): the same shortcut as if it had been heard right
+            decision = replace(decision, action=meant, intensity=0.6, tempo=1.0, by="stock",
+                               why="asked for by name (read back)")
         reflex_ms = (time.monotonic() - t0) * 1000
         action, note, self.designed = decision.action, "", None
+        last = context.recent[-1]["did"] if context.recent else None
+        if decision.corrects and last:
+            if self.library.reject(last, moment.text):
+                note = f"rejected {last}"
+                print(f"🚫 {last} is kept but will not be reused: 「{moment.text}」", flush=True)
+            if action == last != NONE:
+                action = NEW  # the motion being corrected is not the answer to its correction
         if action == NEW:
-            action, note = self.invent(moment, early)
+            asked = moment
+            if reread:
+                # the early design guessed at the misheard words on its own (「お問いください」: the
+                # reflex read お試し, the designer お尋ね): design what the reflex understood
+                early, asked, context = None, replace(moment, text=decision.meant), replace(context, heard=moment.text)
+            action, new = self.invent(asked, early, context)
+            note = f"{note}; {new}" if note else new
         entry = {"t": self.clock(), **asdict(moment), **asdict(decision), "did": action,
                  "reflex_ms": round(reflex_ms), "note": note,
                  **({"design": self.designed} if self.designed else {})}
@@ -1187,7 +1580,12 @@ class Mind:
         print(f"🫀 {moment.source}「{moment.text}」→ {did}", flush=True)
         return entry
 
-    def design_early(self, moment):
+    def design(self, moment, context=None):
+        if getattr(self.designer, "contextual", False):
+            return self.designer.design(moment, self.library, self.memory.notes, context=context)
+        return self.designer.design(moment, self.library, self.memory.notes)
+
+    def design_early(self, moment, context=None):
         """A model reflex mostly answers "new", so start the designer at the same time:
         a new motion then waits max(reflex, design) instead of their sum (~3 s less with
         Claude). If the reflex picks a learned motion the early design is dropped unused.
@@ -1198,7 +1596,7 @@ class Mind:
 
         def run():
             try:
-                early["result"] = self.designer.design(moment, self.library, self.memory.notes)
+                early["result"] = self.design(moment, context)
             except Exception as e:  # reported by invent() if the design is needed
                 early["error"] = e
 
@@ -1206,7 +1604,7 @@ class Mind:
         early["thread"].start()
         return early
 
-    def invent(self, moment, early=None):
+    def invent(self, moment, early=None, context=None):
         self.designed = None
         if self.designer is None:
             return NONE, "no designer"
@@ -1218,7 +1616,7 @@ class Mind:
                     raise early["error"]
                 name, about, spec, *why = early["result"]
             else:
-                name, about, spec, *why = self.designer.design(moment, self.library, self.memory.notes)
+                name, about, spec, *why = self.design(moment, context)
             validate(self.spine.manifest, spec)
         except Exception as e:  # a bad design must not stop the robot listening
             return NONE, f"design failed: {e}"
@@ -1408,8 +1806,8 @@ def encoded(handler, body):
 def motions(mind):
     """The pads: learned motions newest first, then the stock ones."""
     items = mind.library.items.items()
-    learned = [{"name": n, "about": v["about"], "stock": False} for n, v in items if v["spec"]["kind"] != "firmware"]
-    stock = [{"name": n, "about": v["about"], "stock": True} for n, v in items if v["spec"]["kind"] == "firmware"]
+    learned = [{"name": n, "about": v["about"], "stock": False} for n, v in items if not is_stock(v)]
+    stock = [{"name": n, "about": v["about"], "stock": True} for n, v in items if is_stock(v)]
     return json.dumps(learned[::-1] + stock, ensure_ascii=False)
 
 

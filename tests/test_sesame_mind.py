@@ -67,8 +67,8 @@ def test_validate_rejects_bad_specs():
 
 
 def test_designer_examples_play_readable_joint_targets_and_return_to_stand():
-    for name, _, why in sm.DESIGN_EXAMPLES:
-        design = sm.stock_design_example(M, name, why)
+    for name, mirror, _, why in sm.DESIGN_EXAMPLES:
+        design = sm.stock_design_example(M, name, why, mirror)
         spec = sm.spec_of(design)[2]
         sm.validate(M, spec)
         assert spec["kind"] == "keys"
@@ -977,3 +977,428 @@ def test_named_stock_motions_skip_the_reflex(tmp_path):
     entry = mind.handle(sm.Moment("chat", "Please do a bow."))
     assert entry["did"] == "bow" and entry["by"] == "stock"
     assert spine.played == [(lib.items["bow"]["spec"], 0.6)]
+
+
+# ---------------------------------------------------------------- anatomy, corrections, directions
+# The prompts below are the ones heard at the exhibition on November 30.
+
+HIGH_FIVE = "右の手でハイタッチをお願いします。"
+CORRECTION = "いや、左の手じゃなくて右の手でハイタッチをお願いします。"
+OTHER_WAY = "Do a one eighty degree turn the other way."
+LEFT_WAVE = "Please wave with your left hand"
+
+
+def paw_keys(**deg):
+    up = [{"joint": j, "deg": d} for j, d in deg.items()]
+    return {"kind": "keys", "base": "stand",
+            "keys": [{"ms": 500, "ease": "out", "angles": up}, {"ms": 1500, "angles": up}, {"ms": 500, "angles": []}]}
+
+
+# What the designer made for HIGH_FIVE and called right_paw_high_five: L3 is the front-left foot.
+WRONG_PAW = paw_keys(L3=-180, R1=-60, L2=-45, R4=-110)
+
+
+def design_of(name, about, spec, paw, why="because"):
+    return {"name": name, "about": about, "why": why, "raised_paw": paw, "kind": spec["kind"], "base": "stand",
+            "hz": 0, "seconds": 0, "axes": [], "joints": [],
+            "keys": [{"ms": k["ms"], "ease": k.get("ease", "linear"), "axes": k.get("axes", []),
+                      "angles": k.get("angles", [])} for k in spec["keys"]]}
+
+
+class ScriptBrain:
+    """Gives its answers in order and keeps what it was asked."""
+    by = "fake"
+
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
+
+    def ask(self, system, user, schema=None):
+        self.asked.append({"system": system, "user": user, "schema": schema})
+        return json.dumps(self.answers.pop(0), ensure_ascii=False)
+
+
+def reflex_says(action, meant="", corrects=False):
+    return {"action": action, "intensity": 0.8, "tempo": 1, "addressed": 1, "why": "w", "meant": meant,
+            "corrects": corrects}
+
+
+def options(asked):
+    return asked["schema"]["properties"]["action"]["enum"]
+
+
+def fw_range(spec, joint):
+    i = [j.name for j in M.joints].index(joint)
+    values = [pose[i] for pose in sm.frames(M, spec, intensity=1)]
+    return min(values), max(values)
+
+
+def test_anatomy_is_read_from_the_manifest_with_the_robots_own_left_and_right():
+    text = sm.anatomy(M)
+    for j in M.joints:
+        assert f"- {j.name}: {j.leg}（{sm.LEG_JA[j.leg]}）の {j.role}。" in text
+        assert ("右" in sm.LEG_JA[j.leg]) == ("right" in j.leg) and ("前" in sm.LEG_JA[j.leg]) == ("front" in j.leg)
+    assert "セサミ自身から見た向き" in text and "R3・L3 が前足" in text and "R1↔L1" in text and "R3↔L3" in text
+    assert "- R3: front_right（右前足）の foot。stand = +90、stand からの差分 -180〜+0" in text
+    assert "- L1: front_left（左前足）の hip。stand = +45、stand からの差分 -90〜+45" in text
+    # the axes kinds play around a crouch, not stand: the numbers come from the motion space
+    from sim.motion_space import decode, load_space
+    crouch = round(decode(load_space()["center"], M)["R3"])
+    assert 40 < crouch < 50 and f"中心姿勢の foot は {crouch:+d}（stand は +90）" in text
+    designer = sm.Designer(ScriptBrain(), M)
+    assert text in designer.system
+    assert designer.schema["properties"]["raised_paw"]["enum"] == [
+        "none", "front_right", "back_right", "front_left", "back_left"]
+    assert "raised_paw" in designer.schema["required"]
+
+
+def test_swapping_sides_only_renames_joints_through_the_manifest():
+    right = sm.swapped(M, WRONG_PAW)
+    assert right["keys"][0]["angles"] == [{"joint": "R3", "deg": -180}, {"joint": "L1", "deg": -60},
+                                          {"joint": "R2", "deg": -45}, {"joint": "L4", "deg": -110}]
+    assert sm.swapped(M, right) == WRONG_PAW and WRONG_PAW["keys"][0]["angles"][0]["joint"] == "L3"
+    assert sm.swapped(M, WRONG_PAW, "front", "back")["keys"][0]["angles"][0] == {"joint": "L4", "deg": -180}
+    osc = sm.swapped(M, OSC)
+    assert osc["joints"][0] == {"joint": "L1", "amp": 20, "offset": 5, "phase": 0.25}
+    # the same internal numbers are mirror images in firmware degrees: R3 goes 180 -> 0, L3 goes 0 -> 180
+    assert fw_range(WRONG_PAW, "L3") == (0, 180) and fw_range(WRONG_PAW, "R3") == (180, 180)
+    assert fw_range(right, "R3") == (0, 180) and fw_range(right, "L3") == (0, 0)
+
+
+def test_raised_paw_is_computed_from_the_keys_not_the_name():
+    assert sm.raised_paw(M, WRONG_PAW) == "front_left"
+    assert sm.raised_paw(M, sm.swapped(M, WRONG_PAW)) == "front_right"
+    assert sm.raised_paw(M, KEYS) is None and sm.raised_paw(M, TROT) is None
+    lib = sm.Library()
+    paws = {n: sm.motion_paw(M, n, v) for n, v in lib.items.items()}
+    assert paws["wave"] == "front_left" and paws["point"] == "front_left"  # the stock wave is a left-paw wave
+    for symmetric in ("stand", "bow", "pushup", "cute", "shrug", "walk", "turn_left", "turn_right", "dance"):
+        assert paws[symmetric] is None, symmetric
+    assert sm.label_side("right_paw_high_five", "ハイタッチ") == "right"
+    assert sm.label_side("high_five", "左の前足でハイタッチ") == "left"
+    assert sm.label_side("upright_sway", "左右にゆれる") is None and sm.label_side("bow", "おじぎ") is None
+
+
+def test_examples_declare_the_paw_their_keys_raise():
+    examples = {e["answer"]["name"]: e for e in sm.example_designs(M)}
+    for e in examples.values():
+        spec = sm.spec_of(e["answer"])[2]
+        assert e["answer"]["raised_paw"] == (sm.raised_paw(M, spec) or sm.NO_PAW)
+    assert examples["wave_reference"]["answer"]["raised_paw"] == "front_left"
+    right = examples["wave_right_reference"]
+    assert right["answer"]["raised_paw"] == "front_right" and "右の手" in right["heard"]
+    assert examples["bow_reference"]["answer"]["raised_paw"] == sm.NO_PAW
+    # 0.4 s in, the mirrored wave has reached the stock wave's first raised pose with left and right swapped
+    pose = list(sm.frames(M, sm.spec_of(right["answer"])[2], hz=20, intensity=1))[8]
+    want = dict(M.raw["poses"]["stand"]) | {"L4": 100, "R3": 0, "R2": 90, "L1": 80}  # stock: R4 80, L3 180, L2 90, R1 100
+    assert dict(zip((j.name for j in M.joints), pose)) == pytest.approx(want, abs=0.1)
+    text = sm.design_examples(M)
+    assert "LEFT front paw" in text and '"raised_paw":"front_right"' in text
+
+
+def test_the_wave_examples_raise_the_paw_they_name_in_mujoco():
+    """Physics, not labels: hold each example's raised pose and see which paw is in the air.
+    World frame is x forward, y left, so the robot's right is y < 0."""
+    import mujoco
+    from sim.motion_space import LEGS, Settler
+    settler = Settler(M)
+    model, data = settler.model, settler.data
+    stand = {n: math.degrees(q) for n, q in M.pose_internal("stand").items()}
+    examples = {e["answer"]["name"]: e["answer"] for e in sm.example_designs(M)}
+
+    def hold(offsets, seconds=1.5):
+        settler.place(stand)
+        for pose, t in ((stand, 0.5), ({n: stand[n] + offsets.get(n, 0.0) for n in stand}, seconds)):
+            for i, j in zip(settler.act, M.joints):
+                data.ctrl[i] = math.radians(pose[j.name])
+            for _ in range(int(t / model.opt.timestep)):
+                mujoco.mj_step(model, data)
+        paws = {leg: data.site_xpos[mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, leg + "_paw")].copy()
+                for leg in LEGS}
+        return paws, data.xmat[settler.torso].reshape(3, 3)[2, 2]
+
+    for name, leg, side in (("wave_reference", "front_left", 1), ("wave_right_reference", "front_right", -1)):
+        raised = {a["joint"]: a["deg"] for a in examples[name]["keys"][3]["angles"]}
+        paws, upright = hold(raised)
+        assert paws[leg][2] > 0.08 and side * paws[leg][1] > 0.02, (name, paws)  # 8 cm up, on that side
+        assert all(p[2] < 0.02 for other, p in paws.items() if other != leg), (name, paws)  # the rest on the floor
+        assert upright > 0.9  # still on its three other paws, not rolled over
+        for size in (0.3, 0.65):  # a quieter voice plays a smaller copy: still that paw, still upright
+            paws, upright = hold({n: size * d for n, d in raised.items()})
+            assert max(paws, key=lambda other: paws[other][2]) == leg and paws[leg][2] > 0.015 and upright > 0.9
+    # the unbraced lift the designer invented tips the body over instead (why the brace is taught)
+    assert hold({"L3": -180.0})[1] < 0.9
+
+
+def test_a_declared_paw_moves_wrong_side_keys_and_leaves_the_rest_alone():
+    spec, moved = sm.on_declared_paw(M, WRONG_PAW, "front_right")
+    assert moved == "front_left" and spec == sm.swapped(M, WRONG_PAW) and sm.raised_paw(M, spec) == "front_right"
+    spec, moved = sm.on_declared_paw(M, WRONG_PAW, "back_right")
+    assert moved == "front_left" and sm.raised_paw(M, spec) == "back_right"
+    for declared in ("front_left", sm.NO_PAW, None, "tail"):
+        assert sm.on_declared_paw(M, WRONG_PAW, declared) == (WRONG_PAW, None)
+    for untouched in (TROT, KEYS, {"kind": "keys", "base": "stand", "keys": []}, {"kind": "osc", "seconds": 1e12}):
+        assert sm.on_declared_paw(M, untouched, "front_right") == (untouched, None)
+
+
+def test_only_a_plain_stock_request_takes_the_shortcut():
+    lib = sm.Library()
+    plain = {"Bow, please.": "bow", "Take a bow!": "bow", "お辞儀をしてください": "bow", "Sesame, can you wave?": "wave",
+             "手を振ってみて": "wave", "stand up please": "stand", "立ち上がって": "stand",
+             "Do a one eighty degree turn.": "turn_left", "Do a cute pose": "cute", "かわいいポーズして": "cute",
+             "Can you do a push-up?": "pushup", "腕立て伏せして": "pushup",
+             # the name and one side, the robot's own: still no model call, and no longer the same motion
+             LEFT_WAVE: "wave", "左の手を振ってください。": "wave", "Please wave with your right hand": "wave_right",
+             "右の手を振って": "wave_right", "右手を振ってください": "wave_right", "wave your right paw": "wave_right",
+             "Wave with your left paw": "wave", "Wave with your right paw.": "wave_right",  # both played `wave`
+             "右に回って": "turn_right", "Turn right": "turn_right", "左に回ってください": "turn_left",
+             "Spin left": "turn_left", "Turn to your right": "turn_right"}
+    for text, name in plain.items():
+        assert sm.stock_request(text, lib) == name, text
+        assert sm.stock_offer(text, lib)[:2] == (name, True), text
+    # the same motions with something more: both sides, a relation to what came before, a manner
+    waves, turns = ("wave", "wave_right"), ("turn_left", "turn_right")
+    more = {OTHER_WAY: ("turn_left", turns), "逆に回って": ("turn_left", turns), "turn into a frog": (None, turns),
+            "wave with the other hand": ("wave", waves), "両手を振って": ("wave", waves),
+            "いや、左の手じゃなくて右の手を振って": ("wave", waves),
+            "No, wave with your right hand, not your left": ("wave", waves),
+            "Thank them with a deep, grateful bow.": ("bow", ("bow",)), "bow again": ("bow", ("bow",)),
+            "右の手でおじぎして": ("bow", ("bow",)), "いや、おじぎじゃなくて": ("bow", ("bow",))}
+    for text, (name, family) in more.items():
+        assert sm.stock_request(text, lib) is None, text
+        assert sm.stock_offer(text, lib) == (name, False, family), text
+    for text in (HIGH_FIVE, CORRECTION, "Do a bowel.", "Do a cute pause.", "Do not stand", "回らないで", "右手"):
+        assert sm.stock_offer(text, lib) == (None, False, ()), text
+
+
+def test_left_and_right_waves_are_two_stock_motions_that_need_no_model(tmp_path):
+    class NoReflex:
+        by = "never"
+
+        def decide(self, *a, **k):
+            raise AssertionError("a wave with a named hand needs no model")
+
+    path = tmp_path / "library.json"
+    lib, spine = sm.Library(path), FakeSpine()
+    # which side each name is on comes from the paw its targets raise, not from the name
+    for side, name in {**sm.WAVES, **{"right": "wave_right"}}.items():
+        assert side in sm.motion_paw(M, name, lib.items[name]) and "front" in sm.motion_paw(M, name, lib.items[name])
+    mind = sm.Mind(NoReflex(), lib, sm.Memory(tmp_path), spine, FakeDesigner())
+    left = mind.handle(sm.Moment("voice", LEFT_WAVE))
+    assert (left["did"], left["by"]) == ("wave", "stock") and spine.played[-1][0] == {"kind": "firmware", "name": "wave"}
+    for text in ("Please wave with your right hand", "右の手を振ってください。"):
+        right = mind.handle(sm.Moment("voice", text))
+        assert (right["did"], right["by"]) == ("wave_right", "stock") and "design" not in right
+    spec = spine.played[-1][0]
+    assert spec == {**sm.swapped(M, sm.stock_spec(M, "wave")), "fixed": True}
+    # the mirror is the stock wave's targets exactly, whatever the voice's intensity: the right front
+    # foot swings 180 <-> 0 and waves back to 80, the left front foot never leaves stand
+    for intensity in (0.0, 0.6, 1.0):
+        poses = [dict(zip((j.name for j in M.joints), pose)) for pose in sm.frames(M, spec, intensity=intensity)]
+        assert {p["L3"] for p in poses} == {0} and {p["R1"] for p in poses} == {135}
+        assert min(p["R3"] for p in poses) == 0 and poses[-1] == pytest.approx(M.raw["poses"]["stand"], abs=0.1)
+        waving = poses[8:84]  # 0.4 s to 4.2 s: after the lift, before the return to stand
+        assert all(p["L4"] == 100 and p["R2"] == 90 and p["L1"] == 80 and 0 <= p["R3"] <= 80 for p in waving)
+        assert {0, 80} <= {p["R3"] for p in waving}
+    # a stock mirror is not a learned motion: never saved, never rejected, listed with the stock pads
+    lib.add("hop", "ぴょん", KEYS)
+    assert list(json.loads(path.read_text())) == ["hop"] and not lib.reject("wave_right", "no")
+    pads = json.loads(sm.motions(mind))
+    assert pads[0] == {"name": "hop", "about": "ぴょん", "stock": False}
+    assert {"name": "wave_right", "about": "右の前足で手を振る", "stock": True} in pads
+    assert mind.play("wave_right")["did"] == "wave_right"  # and it plays from its pad
+    # a learned motion that already has the name keeps it; the mirror takes another
+    path.write_text(json.dumps({"wave_right": {"about": "みぎにゆれる", "spec": OSC}}))
+    taken = sm.Library(path)
+    assert taken.items["wave_right"]["spec"] == OSC and taken.stock_name("wave_right") == "wave_right_stock"
+    assert sm.stock_request("Please wave with your right hand", taken) == "wave_right_stock"
+
+
+def test_a_turn_the_other_way_and_the_other_hand_are_interpreted_not_shortcut(tmp_path):
+    brain = ScriptBrain(reflex_says("turn_right"), reflex_says("wave_right"), reflex_says(sm.NEW))
+    lib, spine = sm.Library(tmp_path / "lib.json"), FakeSpine()
+    mind = sm.Mind(sm.LLMReflex(brain), lib, sm.Memory(tmp_path), spine)
+    first = mind.handle(sm.Moment("chat", "Do a one eighty degree turn."))
+    assert (first["did"], first["by"]) == ("turn_left", "stock") and not brain.asked  # plain: no model call
+
+    entry = mind.handle(sm.Moment("chat", OTHER_WAY))
+    asked = brain.asked[0]
+    assert options(asked) == ["turn_left", "turn_right", sm.NEW, sm.NONE]  # only the stock motions it mentions
+    assert "直前のやりとり" in asked["user"] and "「Do a one eighty degree turn.」→ turn_left（左に回る）" in asked["user"]
+    assert "直前が turn_left なら turn_right" in asked["system"] and "corrects" in asked["schema"]["required"]
+    assert (entry["did"], entry["by"]) == ("turn_right", "llm:fake")
+    assert spine.played[-1][0] == {"kind": "firmware", "name": "turn_right"}
+    assert "聞こえたこと（chat）:「" in asked["user"] and "音量" not in asked["user"]  # typed: no loudness to report
+    loud = ScriptBrain(reflex_says(sm.NONE))
+    sm.LLMReflex(loud).decide(sm.Moment("voice", "こんにちは", loudness=1234.0), lib)
+    assert "聞こえたこと（voice, 音量 1234）:「こんにちは」" in loud.asked[0]["user"]  # a microphone's is real
+
+    assert mind.handle(sm.Moment("chat", LEFT_WAVE))["by"] == "stock" and len(brain.asked) == 1
+    entry = mind.handle(sm.Moment("chat", "Now wave with the other hand"))
+    asked = brain.asked[1]
+    assert options(asked) == ["wave", "wave_right", sm.NEW, sm.NONE]
+    assert '"wave": "前足で手を振る［実際に上がるのは左前足］［標準の動き］"' in asked["user"]
+    assert '"wave_right": "右の前足で手を振る［実際に上がるのは右前足］［標準の動き］"' in asked["user"]
+    assert "→ wave（前足で手を振る［実際に上がるのは左前足］）" in asked["user"]  # what "the other" is the other of
+    assert entry["did"] == "wave_right" and spine.played[-1][0]["fixed"]
+
+    entry = mind.handle(sm.Moment("chat", "Wave both hands at once"))  # no designer here: it says so
+    assert options(brain.asked[2]) == ["wave", "wave_right", sm.NEW, sm.NONE] and entry["did"] == sm.NONE
+    assert entry["note"] == "no designer" and len(spine.played) == 4
+
+
+def test_reflexes_that_cannot_interpret_keep_the_named_stock_motion(tmp_path):
+    class Overloaded:
+        by = "fake"
+
+        def ask(self, *a):
+            raise RuntimeError("overloaded")  # like the SDK's API errors: not an OSError
+
+    for reflex in (sm.RuleReflex(), BrokenReflex(), sm.LLMReflex(Overloaded())):
+        spine = FakeSpine()
+        mind = sm.Mind(reflex, sm.Library(), sm.Memory(), spine)
+        entry = mind.handle(sm.Moment("chat", OTHER_WAY))
+        assert (entry["did"], entry["by"]) == ("turn_left", "stock"), reflex
+        assert spine.played == [({"kind": "firmware", "name": "turn_left"}, 0.6)]
+
+
+def test_a_motion_named_right_that_raises_the_left_paw_is_kept_but_never_reused(tmp_path):
+    path = tmp_path / "library.json"
+    lib = sm.Library(path)
+    lib.add("right_paw_high_five", "右の前足でハイタッチ", WRONG_PAW)
+    lib.add("moonwalk", "ムーンウォーク", TROT)
+    saved = json.loads(path.read_text())
+    assert sm.raised_paw(M, WRONG_PAW) == "front_left"
+    assert not sm.reusable(M, "right_paw_high_five", lib.items["right_paw_high_five"])
+    assert sm.reusable(M, "moonwalk", lib.items["moonwalk"])
+
+    reflex = ScriptBrain(reflex_says(sm.NEW, HIGH_FIVE), reflex_says("right_paw_high_five_2", HIGH_FIVE),
+                         reflex_says("moonwalk"))
+    # the designer repeats its mistake: it says front_right and moves the front-left joints
+    designer = ScriptBrain(design_of("right_paw_high_five", "右の前足でハイタッチ", WRONG_PAW, "front_right"),
+                           design_of("unused", "使わない", WRONG_PAW, "front_left"),
+                           design_of("unused", "使わない", WRONG_PAW, "front_left"))
+    spine = FakeSpine()
+    mind = sm.Mind(sm.LLMReflex(reflex), lib, sm.Memory(tmp_path), spine, sm.Designer(designer, M))
+    entry = mind.handle(sm.Moment("chat", HIGH_FIVE))
+    assert options(reflex.asked[0]) == ["moonwalk", sm.NEW, sm.NONE]  # the mislabelled motion is not offered
+    assert "right_paw_high_five" not in reflex.asked[0]["user"]
+    assert entry["did"] == "right_paw_high_five_2" and "[front_left → front_right]" in entry["design"]["why"]
+    played = spine.played[-1][0]
+    assert played == sm.swapped(M, WRONG_PAW) and sm.raised_paw(M, played) == "front_right"
+    assert fw_range(played, "R3") == (0, 180) and fw_range(played, "L3") == (0, 0)  # right foot moves, left stays
+
+    again = mind.handle(sm.Moment("chat", HIGH_FIVE))
+    menu = reflex.asked[1]["user"]
+    assert options(reflex.asked[1]) == ["moonwalk", "right_paw_high_five_2", sm.NEW, sm.NONE]
+    assert '"right_paw_high_five_2": "右の前足でハイタッチ［実際に上がるのは右前足］"' in menu
+    assert again["did"] == "right_paw_high_five_2" and "design" not in again
+
+    # nothing was deleted or rewritten: the old entry is on disk and on the pads, and a good motion still replays
+    now = json.loads(path.read_text())
+    assert now["right_paw_high_five"] == saved["right_paw_high_five"] and now["moonwalk"] == saved["moonwalk"]
+    assert list(now) == ["right_paw_high_five", "moonwalk", "right_paw_high_five_2"]
+    assert "right_paw_high_five" in [m["name"] for m in json.loads(sm.motions(mind))]
+    assert mind.play("right_paw_high_five")["did"] == "right_paw_high_five"
+    assert mind.handle(sm.Moment("chat", "Do the moonwalk again!"))["did"] == "moonwalk"
+    assert spine.played[-1][0] == TROT
+    assert '"moonwalk": "ムーンウォーク［低い構えの全身の動き。' in reflex.asked[2]["user"]
+
+
+def test_a_correction_rejects_the_motion_before_it_and_designs_again(tmp_path):
+    path = tmp_path / "library.json"
+    lib = sm.Library(path)
+    lib.add("paw_high_five", "前足でハイタッチ", WRONG_PAW)  # no side in its label: only the keys tell
+    # the reflex reuses the same motion for the correction, as it did at the exhibition
+    reflex = ScriptBrain(reflex_says("paw_high_five", HIGH_FIVE),
+                         reflex_says("paw_high_five", CORRECTION, corrects=True), reflex_says(sm.NEW, HIGH_FIVE))
+    fixed = design_of("right_paw_high_five", "右の前足でハイタッチ", sm.swapped(M, WRONG_PAW), "front_right")
+    designer = ScriptBrain(fixed, fixed, fixed)
+    spine = FakeSpine()
+    mind = sm.Mind(sm.LLMReflex(reflex), lib, sm.Memory(tmp_path), spine, sm.Designer(designer, M))
+    assert mind.handle(sm.Moment("chat", HIGH_FIVE))["did"] == "paw_high_five"
+    assert '"paw_high_five": "前足でハイタッチ［実際に上がるのは左前足］"' in reflex.asked[0]["user"]
+
+    entry = mind.handle(sm.Moment("chat", CORRECTION))
+    before = "「右の手でハイタッチをお願いします。」→ paw_high_five（前足でハイタッチ［実際に上がるのは左前足］）"
+    assert before in reflex.asked[1]["user"] and before in designer.asked[1]["user"]
+    assert "同じ動きを繰り返さず" in designer.asked[1]["user"] and CORRECTION in designer.asked[1]["user"]
+    assert entry["action"] == "paw_high_five" and entry["corrects"] is True  # what the reflex said
+    assert entry["did"] == "right_paw_high_five" and entry["note"].startswith("rejected paw_high_five; new motion")
+    assert sm.raised_paw(M, spine.played[-1][0]) == "front_right"
+
+    # rejected is a mark on the entry, written to disk; the entry itself stays and still plays from its pad
+    assert json.loads(path.read_text())["paw_high_five"] == {"about": "前足でハイタッチ", "spec": WRONG_PAW,
+                                                           "rejected": CORRECTION}
+    assert not list(tmp_path.glob("*.tmp"))
+    reloaded = sm.Library(path)
+    assert not sm.reusable(M, "paw_high_five", reloaded.items["paw_high_five"])
+    assert not reloaded.reject("wave", "no") and not reloaded.reject("nothing", "no")  # stock motions cannot be
+    assert "rejected" not in reloaded.items["wave"]
+    mind.handle(sm.Moment("chat", HIGH_FIVE))
+    assert options(reflex.asked[2]) == ["right_paw_high_five", sm.NEW, sm.NONE]
+
+
+def test_a_correction_never_replays_what_it_corrects_and_needs_a_recent_exchange(tmp_path):
+    lib = sm.Library()
+    lib.add("spin", "くるくる", OSC)
+    now = [100.0]
+    reflex = ScriptBrain(reflex_says("spin"), reflex_says("spin", corrects=True), reflex_says("spin", corrects=True))
+    mind = sm.Mind(sm.LLMReflex(reflex), lib, sm.Memory(), FakeSpine(), clock=lambda: now[0])
+    assert mind.handle(sm.Moment("chat", "くるくるして"))["did"] == "spin"
+    entry = mind.handle(sm.Moment("chat", "違う、そうじゃない"))  # no designer: nothing rather than the same again
+    assert entry["did"] == sm.NONE and lib.items["spin"]["rejected"] == "違う、そうじゃない"
+    del lib.items["spin"]["rejected"]
+    now[0] += 3600  # an hour later there is no "previous motion" to correct
+    assert mind.context().recent == ()
+    assert mind.handle(sm.Moment("chat", "違う"))["did"] == "spin" and "rejected" not in lib.items["spin"]
+
+
+def test_a_stock_request_read_back_from_misheard_speech_plays_the_stock_motion(tmp_path):
+    lib = sm.Library(tmp_path / "lib.json")
+    small_bow = {"kind": "axes_keys", "keys": [{"ms": 600, "axes": [{"axis": "pitch", "value": -5},
+                                                                    {"axis": "height", "value": -5}]},
+                                               {"ms": 600, "axes": []}]}
+    lib.add("polite_bow_please", "ていねいなおじぎ", small_bow)
+    # November 30: "Do a bowel." was read back as "Do a bow." and still answered with the small learned bow
+    reflex = ScriptBrain(reflex_says("polite_bow_please", "Do a bow."), reflex_says(sm.NEW, "Do a cute pose."),
+                         reflex_says("polite_bow_please", "Thank them with a deep, grateful bow."))
+    spine = FakeSpine()
+    mind = sm.Mind(sm.LLMReflex(reflex), lib, sm.Memory(tmp_path), spine, FakeDesigner())
+    entry = mind.handle(sm.Moment("chat", "Do a bowel."))
+    assert (entry["did"], entry["by"], entry["meant"]) == ("bow", "stock", "Do a bow.")
+    assert spine.played[-1] == ({"kind": "firmware", "name": "bow"}, 0.6)
+    assert "低い構えの全身の動き" in reflex.asked[0]["user"] and '"Do a bowel." → "Do a bow."' in reflex.asked[0]["system"]
+    entry = mind.handle(sm.Moment("chat", "Do a cute pause."))
+    assert (entry["did"], entry["by"]) == ("cute", "stock") and "design" not in entry
+    assert "wiggle" not in lib.items  # the early design for the misheard words was dropped
+    # a bow asked for with more than its name stays the reflex's choice: stock does not replace expression
+    entry = mind.handle(sm.Moment("chat", "Thank them with a deep, grateful bowel."))
+    assert (entry["did"], entry["by"]) == ("polite_bow_please", "llm:fake")
+
+
+def test_the_designer_designs_what_the_reflex_read_not_its_own_guess(tmp_path):
+    reflex = ScriptBrain(reflex_says(sm.NEW, "お試しください"), reflex_says(sm.NEW, "寒いね。"))
+    keys = {"kind": "keys", "base": "stand", "keys": [{"ms": 300, "angles": [{"joint": "R1", "deg": 10}]}]}
+    designer = ScriptBrain(design_of("please_ask", "お尋ねください", keys, "none"),
+                           design_of("please_try", "お試しください", keys, "none"),
+                           design_of("shiver", "ぶるぶる", keys, "none"))
+    lib = sm.Library(tmp_path / "lib.json")
+    mind = sm.Mind(sm.LLMReflex(reflex), lib, sm.Memory(tmp_path), FakeSpine(), sm.Designer(designer, M))
+    entry = mind.handle(sm.Moment("chat", "お問いください。"))
+    assert "聞こえたこと（chat）:「お問いください。」" in designer.asked[0]["user"]  # the early, independent guess
+    assert "聞こえたこと（chat）:「お試しください」" in designer.asked[1]["user"]
+    assert "音声認識の元の文は「お問いください。」" in designer.asked[1]["user"]
+    assert entry["did"] == "please_try" and "please_ask" not in lib.items
+    assert (entry["text"], entry["meant"]) == ("お問いください。", "お試しください")
+    # heard right (the reflex only changed punctuation): the early design is used, no second call
+    assert mind.handle(sm.Moment("chat", "寒いね"))["did"] == "shiver" and len(designer.asked) == 3
+
+
+def test_library_saves_whole_files_and_loads_what_older_versions_wrote(tmp_path):
+    path = tmp_path / "library.json"
+    path.write_text(json.dumps({"hop": {"about": "ぴょん", "spec": KEYS}}))  # before `rejected` existed
+    lib = sm.Library(path)
+    assert sm.reusable(M, "hop", lib.items["hop"])
+    lib.add("hop", "ぴょんぴょん", OSC)
+    assert list(json.loads(path.read_text())) == ["hop", "hop_2"] and not list(tmp_path.glob("*.tmp"))
+    assert sm.Library(path).items["hop"] == {"about": "ぴょん", "spec": KEYS}

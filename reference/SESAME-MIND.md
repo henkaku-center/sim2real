@@ -158,6 +158,12 @@ robot (the cap is 20).
   replays a learned motion only when its meaning is nearly the same
   (おいしい！ → yummy_wiggle, 喉かわいたね → thirsty_sip, こんにちは → new).
   The rule reflex and Jev still see the stock motions.
+- Body plan, corrections and directions (2026-11-30): left and right are the
+  robot's own and come from the manifest; a plain request for a stock motion,
+  with at most one side, plays without a model (`wave` is the left paw,
+  `wave_right` its mirror); anything more is interpreted with the last exchange
+  in view; rejected or mislabelled learned motions stay in the library but are
+  not reused. See `SESAME-MIND-FEW-SHOT-2026-11-30.md`.
 - Thought log (2026-11-26): `http://<mind>:8765/thoughts` (linked from the chat
   page) shows each remark as a card: reflex (backend, time, choices offered,
   decision, intensity, tempo, why), designer (time, why) and the motion as small
