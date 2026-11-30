@@ -19,6 +19,24 @@ instead of including filesystem sync in a 350 ms model-timing assertion. This
 checks actual overlap; it is not a new latency measurement. Power-loss tests
 simulate damaged files and interrupted replacement, not physical power cuts.
 
+Deployed as Pi `a5a92be` (source `6b3ae8b`), preserving the newer guest-page
+colour commit `499973b`. Pi testing exposed another fixture scheduling race:
+the scripted speculative answer assumed it ran before the corrected request.
+The fixture now explicitly establishes that order (`8f1df17`, Pi `2a6501c`).
+Pi validation completed with 94 passes and the previously failing native
+renderer test deselected. Both changed concurrency scenarios pass locally.
+
+After restarting `sesame-mind`, the HTTP config endpoint recovered, all 95
+saved library entries and the complete saved settings compared equal to their
+pre-restart values, and solo remained false. Both JSON backups matched their
+primaries with mode 0600. Startup logs contained no traceback or callback
+TypeError. Ten temporary full-library writes on the Pi measured 13.8 ms median,
+14.8 ms maximum including the backup; this is disk-write timing, not speech or
+motion latency. Mind, ear, web, projector and hero services remained active;
+both browser debugging endpoints showed their expected exhibition pages.
+Tracking remained inactive and voltage flags were historical-only `0x50000`.
+No firmware update or new physical motion validation was performed.
+
 Implements the designer-example recommendation in memorist17/sim2real PR #1.
 The observed `rise_and_stand_tall` response to "Sesame, stand" was a learned
 motion, not proof that firmware misinterpreted a stand command.
