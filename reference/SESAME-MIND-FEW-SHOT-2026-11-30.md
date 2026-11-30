@@ -53,3 +53,110 @@ to hardware. The private result remains in `.sesame-mind/few-shot-check-20261130
 
 Restored the video and calibrated boundary after reboot. Verified fullscreen
 1920×1080 windows on HDMI-A-2 (video playing) and HDMI-A-1 (boundary).
+
+## Body plan, corrections and directions — later on November 30
+
+Observed on the exhibition Pi the same day (speech was recognised correctly in
+the first four):
+
+| Heard | What happened |
+| --- | --- |
+| 右の手でハイタッチをお願いします。 | New motion `right_paw_high_five` moved L3, the front-left foot. The visitor saw the left paw. |
+| いや、左の手じゃなくて右の手でハイタッチをお願いします。 | The reflex answered with the same motion again. |
+| Do a one eighty degree turn the other way. | The name shortcut played `turn_left` again. |
+| Wave with your left paw / Wave with your right paw. | Both played the stock `wave`. |
+| Do a bowel. | Read back as "Do a bow." and still answered with the small learned `polite_bow_please`. |
+| お問いください。 | The reflex read お試しください; the designer, asked in parallel, guessed お尋ねください. |
+
+Causes, all in `tools/sesame_mind.py`: the designer was never told which joint
+is which leg, and the unlabelled stock wave it copied is a left-paw wave; the
+reflex compared only names and descriptions; the name shortcut ignored
+everything in the sentence except the name.
+
+What changed:
+
+- **Body plan from the manifest.** `anatomy()` writes the designer's joint table
+  from `manifest/robot.yaml` (leg, role, stand angle, range), says that left and
+  right are the robot's own, and gives the left/right partner of each joint.
+  Internal angles mean the same on every leg, so mirroring is a rename
+  (`swapped()`), not arithmetic.
+- **Which paw a motion raises is computed** (`raised_paw()`), from foot angles:
+  the one paw lifted above its hip and clearly above the others. The stock wave
+  and point raise the front-left paw; bow, pushup, cute, shrug and the gaits
+  raise none.
+- **Two waves without a model.** `wave` is the firmware's left-paw wave.
+  `wave_right` is the same targets with every joint swapped for its partner,
+  streamed as poses at full size. "Wave with your right paw", 右の手を振って and
+  the like play it directly; so do 右に回って / "turn right" for `turn_right`.
+- **The shortcut only takes plain requests.** A sentence that holds anything
+  besides the name, one side and filler words goes to the reflex, which is
+  offered the stock motions the sentence mentions and the last exchange. An
+  unknown word costs a model call instead of a wrong motion. The offline rules
+  reflex cannot interpret, so it keeps the old behaviour.
+- **Corrections.** The reflex sees the previous remark and motion and can mark
+  the new remark as a correction (`corrects`). The corrected motion is then
+  marked `rejected` in `library.json` and never offered again; it is not
+  deleted and still plays from its pad. If the reflex picks the same motion
+  anyway, a new one is designed instead.
+- **Mislabelled motions are not reused.** A learned motion whose name or
+  description says one side while its keys raise a paw on the other is left out
+  of the reflex's choices. The existing `right_paw_high_five` is caught this
+  way without being touched.
+- **A design states its paw.** The designer's answer has a `raised_paw` field.
+  If its keys raise a different paw, the motion is moved to the stated leg and
+  the thought log shows `[front_left → front_right]`.
+- **One reading of misheard speech.** If the reflex's reading is a plain stock
+  request, the stock motion plays ("Do a bowel." → `bow`). If it asks for a new
+  motion, the designer is given the reflex's reading, not the raw text. This
+  runs the design after the reflex instead of beside it, only in that case.
+- **Prompt facts.** Axes motions play around a crouch (foot +46° against +90°
+  in stand) and end by standing up, which is why small ones all read as "crouch,
+  wiggle, stand"; the designer is told and pointed at `keys` for named gestures.
+  Typed and page-transcribed remarks no longer show "音量 0" to the reflex.
+- `library.json` is written through a synced temporary file and a rename.
+  A reflex error of any type now falls back instead of ending the think loop.
+
+Nothing in the learned library is rewritten or removed, and no motion type is
+disabled. A learned axes gait ("moonwalk") stays reusable; a test covers it.
+
+Validation on macOS: `uv run --group radio pytest tests/test_sesame_mind.py
+tests/test_sesame_ear.py -q` → 75 passed. The new tests use the prompts in the
+table above. One holds each wave example's raised pose in MuJoCo (no renderer):
+the named paw is 8 cm or more above the floor on the named side, the other three
+are down, and the body stays upright at sizes 0.3, 0.65 and 1.
+`test_model_reflex_designs_in_parallel_and_drops_unused_designs` still fails
+some runs at its 350 ms wall-clock bound; it failed 2 of 8 runs both with and
+without this change on the same machine.
+
+Not validated: no live model was called, so every model behaviour above (reading
+"the other way", setting `corrects`, stating `raised_paw`) is tested with
+scripted answers only. Nothing was sent to hardware and nothing ran on Linux.
+
+### What is still weak in the loop from voice to servo
+
+1. **An acknowledgement is not a motion.** The spine reports `ok` when the
+   firmware answers; no joint position comes back. A wrong channel map, an
+   unpowered servo or a stalled one all look the same. Left and right here are
+   the manifest's; the installed firmware and its channel map are unverified.
+   Sending a pose that changes only R3 and watching which foot moves settles it.
+2. **Stock turn direction is unconfirmed.** In MuJoCo (`sim.motions.play_native`)
+   `turn_left` ends at yaw −103° (clockwise seen from above, towards the robot's
+   right) and `turn_right` at +103°, against their names. The existing test
+   only asserts a rotation of more than 45°. The designer's turning recipe was
+   fitted in the same simulator, so a designed "turn left" and the stock
+   `turn_left` may go opposite ways. If the robot turns as the simulator does,
+   swap the two names in `TURNS`.
+3. **Designed joint keys are not checked for balance.** Axes motions are
+   projected into the standable space; joint keys are only clamped to soft
+   limits. In simulation a front paw lifted without the diagonal brace tips the
+   body over. The `raised_paw` check corrects the side, not the stability.
+4. **Keys can ask for more speed than the servos have.** At the reference
+   firmware's 300°/s a 180° move takes 0.6 s; a shorter key is cut short without
+   notice. The installed firmware's rate is unverified.
+5. **`corrects` is the reflex model's judgement.** A wrong `true` hides a good
+   learned motion from reuse. The entry and the remark stay in `library.json`;
+   removing its `rejected` key restores it.
+6. **Startup after a power cut.** `memory.jsonl` and `config.json` are still
+   written in place; a truncated last line or an empty file raises at start.
+7. Axes motions still drop into the crouch and stand up again; only the prompt
+   changed. One worker handles remarks in order, so a slow design delays the next.
