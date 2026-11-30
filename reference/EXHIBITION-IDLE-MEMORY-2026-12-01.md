@@ -20,10 +20,25 @@ Validation: 67 focused mind tests passed locally, including a deterministic
 queue regression showing repeated idle timeouts cause no repeat reflection and
 new input re-enables it. No external model calls or physical motion tests.
 
-Deployment was attempted but SSH became unreachable during transfer; file state
-on the Pi is unconfirmed. Verify hashes before completing the transfer. Do not
-claim the running process has adopted it: restarting the mind invokes its startup
-robot wake/stand path, so this unattended pass does not restart it. The current
-process was active at the last successful check; staged files will load after
-the planned charger reboot once deployment is verified.
-Private notes, all 95 learned library entries and settings are preserved.
+## 03:00 JST deployment verification
+
+SSH recovered. The source transfer had completed at 16:06 UTC: its SHA-256
+matched the tested local source, while the test and handoff had not transferred.
+Those missing files were copied, with no service restart by this owner.
+
+The mind's observed process start is 16:47:23 UTC, after the source replacement;
+notes were last rewritten at 16:52:29 UTC and remained unchanged at this check.
+This is consistent with the new one-shot idle behavior. The intervening start
+was not initiated by this owner; its cause was not established. Do not infer
+that the original charger has been restored. All five exhibition services are
+active and the learned library still has 95 entries.
+
+Pi verification: the full focused file printed 67 passes but then exited 139
+after a simulated-robot renderer thread failed without an OpenGL display.
+This is NOT a clean suite pass. The isolated new idle-reflection regression then
+passed cleanly (1 passed, 66 deselected, exit 0), without renderer/model calls.
+The local 67-test pass above is separate. Do not repeat headless renderer tests
+on the Pi merely to recheck this text/queue change.
+
+No physical motion test, deliberate mind restart, cloud model call or private
+settings/library write was performed during this pass.
