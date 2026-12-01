@@ -1,5 +1,30 @@
 # Artemis-connected ring diagnostic and startup face — December 1
 
+## Latest pin change: GPIO1
+
+The user observed no light during the GPIO12 whole-ring test and requested
+moving DIN toGPIO1. Updated the pin constant and acknowledgement, rebuilt and
+flashed successfully. Calibration JSON again unchanged; status outputs0/hub1/
+fault0. Startup happy face retained. The GPIO1 lighting test has not yet run;
+wait for the user to finish moving DIN before interpreting a test result.
+Branch/worktree names retain gpio12 as historical names, not the active pin.
+
+## Current whole-ring test
+
+User rejected the hard-to-see first-pixel test and explicitly requested the
+whole ring. Updated `ring test` broadcasts equal white-channel value64/255 for
+10seconds, followed by automatic off.96channel bytes cover32RGB or24RGBW LEDs;
+the photographed ring is smaller, and excess data leaves the disconnected DOUT.
+`ring off` and startup now clear the entire broadcast range. No LED count or
+colour order is inferred for individual addressing; this is uniform white/off.
+
+Recompiled:1028453bytes flash,51880bytes globalRAM. Reflashed without full erase;
+all image hashes verified. JSON calibration still identical to the private
+pre-flash export. Firmware acknowledged `OK RING all LEDs GPIO12 white 10s`,
+then `RING OFF automatic`. Status outputs0/hub1/fault0 afterward. User confirmed
+the happy OLED face works; physical whole-ring illumination still awaits their
+observation. The earlier first-pixel implementation below is historical.
+
 User explicitly requested flashing new firmware, a happy startup face and
 checking an LED ring powered from5V/GND with DIN on GPIO12. They confirmed
 DOUT disconnected and corrected the extra continuous-rotation servo's PCA9685

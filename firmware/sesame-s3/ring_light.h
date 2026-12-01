@@ -4,18 +4,16 @@
 #include <esp32-hal-rmt.h>
 
 namespace sesame_ring {
-constexpr uint8_t PIN = 12;
+constexpr uint8_t PIN = 1;
 
-// First-pixel diagnostic only: GRB plus a zero white byte. A 24-bit RGB
-// pixel consumes the first three bytes; a 32-bit RGBW pixel consumes all four.
-// No other pixel receives a complete colour. Exact ring type/count is pending.
-inline bool firstPixel(uint8_t red, uint8_t green, uint8_t blue) {
+// Uniform white/off broadcast: enough data for 32 RGB or 24 RGBW pixels.
+// Equal channel values work with either byte order; excess data leaves DOUT.
+inline bool allPixels(uint8_t brightness) {
   if (!rmtInit(PIN, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 20000000)) return false;
-  const uint8_t bytes[] = {green, red, blue, 0};
-  rmt_data_t symbols[32] = {};
+  static rmt_data_t symbols[96 * 8] = {};
   unsigned at = 0;
-  for (const uint8_t value : bytes) for (int bit = 7; bit >= 0; --bit) {
-    const bool one = value & (1u << bit);
+  for (unsigned byte = 0; byte < 96; ++byte) for (int bit = 7; bit >= 0; --bit) {
+    const bool one = brightness & (1u << bit);
     symbols[at].level0 = 1;
     symbols[at].duration0 = one ? 14 : 7;
     symbols[at].level1 = 0;

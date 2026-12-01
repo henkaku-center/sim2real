@@ -233,7 +233,7 @@ void startWifi() {
 
 const char* HELP =
   "help | show | export | status | wifi | face NAME | bench | off | stop | heartbeat\n"
-  "ring test (first LED, dim white, 5 seconds) | ring off\n"
+  "ring test (all LEDs, white, 10 seconds) | ring off\n"
   "arm bench CH (0..180 loose pointer, no legs) | arm joint NAME | arm assembly | arm run\n"
   "angle DEG | us MICROSECONDS | q INTERNAL_DEG | jog DELTA_DEG | sweep LOW HIGH\n"
   "centre (assembly, raw CH0..7=90; ignores trims)\n"
@@ -262,13 +262,13 @@ String dispatchCommand(const char* text, Owner source) {
   if (c.is("wifi", 1)) return wifiStatus();
   if (c.is("ring", 2)) {
     if (!strcmp(c.words[1], "test")) {
-      if (!sesame_ring::firstPixel(8, 8, 8)) return "ERR RING RMT write";
-      ringOffAt = now + 5000;
-      return "OK RING first pixel GPIO12 dim white 5s";
+      if (!sesame_ring::allPixels(64)) return "ERR RING RMT write";
+      ringOffAt = now + 10000;
+      return "OK RING all LEDs GPIO1 white 10s";
     }
     if (!strcmp(c.words[1], "off")) {
       ringOffAt = 0;
-      return sesame_ring::firstPixel(0, 0, 0) ? "OK RING OFF" : "ERR RING RMT write";
+      return sesame_ring::allPixels(0) ? "OK RING OFF" : "ERR RING RMT write";
     }
     return "ERR ring test|off";
   }
@@ -626,7 +626,7 @@ void setup() {
   Wire.beginTransmission(OLED_ADDRESS);
   if (!Wire.endTransmission()) screen = display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDRESS, false, false);
   setFace("happy");
-  sesame_ring::firstPixel(0, 0, 0);
+  sesame_ring::allPixels(0);
   uint64_t mac = ESP.getEfuseMac();
   char name[32]; snprintf(name, sizeof(name), "Sesame-S3-%02X%02X", unsigned((mac >> 32)&255), unsigned((mac >> 40)&255)); ssid = name;
   startWifi();
@@ -636,7 +636,7 @@ void setup() {
 void loop() {
   if (ringOffAt && int32_t(millis() - ringOffAt) >= 0) {
     ringOffAt = 0;
-    Serial.println(sesame_ring::firstPixel(0, 0, 0) ? "RING OFF automatic" : "ERR RING automatic off");
+    Serial.println(sesame_ring::allPixels(0) ? "RING OFF automatic" : "ERR RING automatic off");
   }
   outputService(); buttonService(); serialService(); outputService();
   httpService(); outputService();
