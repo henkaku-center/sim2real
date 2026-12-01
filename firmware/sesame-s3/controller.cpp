@@ -54,6 +54,8 @@ uint16_t lastTicks[16];
 float lastCommanded[8] = {NAN,NAN,NAN,NAN,NAN,NAN,NAN,NAN};
 bool benchDisplay = false;
 uint32_t ringOffAt = 0;
+bool headTestRunning = false, headTestNeutral = false;
+uint32_t headTestStarted = 0;
 static_assert(sesame_ring::PIN != sesame::SDA && sesame_ring::PIN != sesame::SCL &&
               sesame_ring::PIN != OE && sesame_ring::PIN != CLOCK_MEASURE_GPIO &&
               sesame_ring::PIN != 19 && sesame_ring::PIN != 20,
@@ -101,6 +103,7 @@ bool clearPWM() {
   return ok;
 }
 void outputsOff(const char* reason, ClockOutcome outcome = ClockOutcome::Aborted) {
+  headTestRunning = false;
   // Assert hardware disable before detaching/cancelling capture or doing I2C.
   digitalWrite(OE, HIGH);
   portENTER_CRITICAL(&clockMux);
@@ -180,9 +183,10 @@ String exportCalibration() {
   return out + "]}";
 }
 String status() {
-  String out = "mode=" + String(int(gate.mode)) + " outputs=" + String(gate.enabled) +
+  String out = "mode=" + String(int(gate.mode)) + " outputs=" + String(gate.mode == Mode::Head ? 32768 : gate.enabled) +
     " hub=" + String(ready) + " fault=" + String(fault) + " owner=" + String(int(owner)) +
     " motion=" + String(motion ? motion->name : "none") + " profile=" + PULSE_PROFILE_ID + "\n";
+  if (gate.mode == Mode::Head) out += "head_channel=15 requested_us=" + String(gate.headPulseUs, 2) + "\n";
   for (int j = 0; j < 8; ++j) if (gate.enabled & (1u << j)) {
     out += "CH" + String(gate.channel(j)) + " current=" + String(gate.current[j], 2) +
       " target=" + String(gate.target[j], 2) + " physical=" + String(gate.physical(j), 2) +
@@ -234,6 +238,7 @@ void startWifi() {
 const char* HELP =
   "help | show | export | status | wifi | face NAME | bench | off | stop | heartbeat\n"
   "ring test (all LEDs, white, 10 seconds) | ring off\n"
+  "head test (CH15: 1700us 2s, neutral 1500us 1s, then OFF) | head stop\n"
   "arm bench CH (0..180 loose pointer, no legs) | arm joint NAME | arm assembly | arm run\n"
   "angle DEG | us MICROSECONDS | q INTERNAL_DEG | jog DELTA_DEG | sweep LOW HIGH\n"
   "centre (assembly, raw CH0..7=90; ignores trims)\n"
@@ -260,6 +265,19 @@ String dispatchCommand(const char* text, Owner source) {
   if (c.is("show", 1) || c.is("subtrim", 1)) return showCalibration();
   if (c.is("export", 1)) return exportCalibration();
   if (c.is("wifi", 1)) return wifiStatus();
+  if (c.is("head", 2)) {
+    if (!strcmp(c.words[1], "stop")) {
+      if (gate.mode == Mode::Head) outputsOff("head stop");
+      return "OK HEAD OFF";
+    }
+    if (strcmp(c.words[1], "test")) return "ERR head test|stop";
+    if (!ready || fault || gate.active()) return "ERR head requires outputs OFF and responding hub";
+    for (int j = 0; j < 8; ++j) if (gate.cal.channel[j] == 15) return "ERR CH15 mapped to a leg";
+    if (!gate.arm(Mode::Head, -1, now)) return "ERR head arm";
+    gate.headPulseUs = 1700;
+    owner = source; headTestStarted = now; headTestNeutral = false; headTestRunning = true;
+    return "OK HEAD CH15 1700us 2s, neutral 1500us 1s, then OFF";
+  }
   if (c.is("ring", 2)) {
     if (!strcmp(c.words[1], "test")) {
       if (!sesame_ring::allPixels(64)) return "ERR RING RMT write";
@@ -275,6 +293,7 @@ String dispatchCommand(const char* text, Owner source) {
   if (c.is("bench", 1)) { benchDisplay = true; return "OK BENCH commanded angles, not feedback"; }
   if (c.is("off", 1)) { outputsOff("command"); return "OK OFF"; }
   if (c.is("stop", 1)) {
+    if (gate.mode == Mode::Head) { outputsOff("head stop"); return "OK HEAD OFF"; }
     if (gate.mode == Mode::ClockMeasure) { outputsOff("clock stop"); return "OK OFF"; }
     cancelQueue(); gate.stop(now); return "OK STOP frozen; off releases torque";
   }
@@ -550,6 +569,15 @@ void motionService() {
 }
 void outputService() {
   uint32_t now = millis();
+  if (headTestRunning && gate.mode == Mode::Head) {
+    const uint32_t elapsed = now - headTestStarted;
+    if (elapsed >= 3000) { outputsOff("head test complete"); return; }
+    if (elapsed >= 2000 && !headTestNeutral) {
+      gate.headPulseUs = 1500; headTestNeutral = true;
+      Serial.println("HEAD neutral 1500us");
+    }
+    gate.heartbeat(now); // finite, explicitly requested local head test only
+  }
   bool wasActive = gate.active();
   if (!gate.step(now)) {
     if (wasActive) outputsOff("watchdog >500ms", ClockOutcome::Watchdog);

@@ -65,7 +65,7 @@ struct Calibration {
 };
 
 // Keep numeric mode IDs stable; the old name is a source compatibility alias.
-enum class Mode { Off, Channel, Bench, Hornless = Bench, Joint, Assembly, Run, Reference, ClockMeasure };
+enum class Mode { Off, Channel, Bench, Hornless = Bench, Joint, Assembly, Run, Reference, ClockMeasure, Head };
 inline Mode rawMode(const char* name) {
   if (!strcmp(name, "bench") || !strcmp(name, "hornless")) return Mode::Bench;
   if (!strcmp(name, "channel")) return Mode::Channel;
@@ -87,6 +87,7 @@ class SafeAction {
   Mode mode = Mode::Off;
   int selected = -1;
   float current[8] = {}, target[8] = {};
+  float headPulseUs = 1500;
   uint8_t enabled = 0;
   uint32_t lastHeartbeat = 0, lastStep = 0;
   bool timedOut = false;
@@ -106,7 +107,7 @@ class SafeAction {
   }
   bool set(int j, float degrees, uint32_t now) {
     if (!active() || !std::isfinite(degrees) || j < 0 || j > 7) return false;
-    if (mode == Mode::Assembly || mode == Mode::Reference || mode == Mode::ClockMeasure) return false;
+    if (mode == Mode::Assembly || mode == Mode::Reference || mode == Mode::ClockMeasure || mode == Mode::Head) return false;
     if (mode != Mode::Run && j != selected) return false;
     float bound;
     if (mode == Mode::Channel) bound = clamp(degrees, INITIAL_LOW, INITIAL_HIGH);
@@ -153,6 +154,11 @@ class SafeAction {
 inline bool planOutputs(const SafeAction& gate, uint8_t prescale, uint16_t (&wanted)[16]) {
   for (auto& value : wanted) value = 4096;
   if (!gate.active()) return true;
+  if (gate.mode == Mode::Head) {
+    if (!std::isfinite(gate.headPulseUs) || gate.headPulseUs < 500 || gate.headPulseUs > 2500) return false;
+    wanted[15] = pulseTicks(gate.headPulseUs, gate.cal.oscillator, prescale);
+    return true;
+  }
   if (gate.mode == Mode::Reference || gate.mode == Mode::ClockMeasure) {
     wanted[15] = pulseTicks(1500, gate.cal.oscillator, prescale);
     return true;

@@ -1,5 +1,30 @@
 # Artemis-connected ring diagnostic and startup face — December 1
 
+## Channel15 continuous-rotation head test
+
+User requested the final rotating-servo check and confirmed it is360° continuous
+rotation. Inspection corrected an earlier assumption: this older firmware's
+normal raw servo gate only accepts channels0–7, even though PCA9685 has16 outputs.
+Added a separate transient Head mode and `head test` / `head stop`, rather than
+indexing the eight-leg arrays with15. The output planner emits onlyCH15 in Head
+mode, including when a stale leg-enabled mask is present. Ordinary joint setters
+are rejected in this mode. `off`, `stop`, and the physical BOOT stop cancel it.
+
+The finite test sends1700us for2seconds, nominal1500us neutral for1second, then
+all outputsOFF. Its local heartbeat lasts only for this three-second test;
+the underlying watchdog remains in other Head-mode use. No autonomous boot
+rotation is introduced. Startup happy face and GPIO1 whole-ring test are retained.
+
+New native channel-isolation/neutral/invalid-pulse/watchdog assertions passed
+under AddressSanitizer+UBSan, as did the existing native S3 tests. Arduino build
+1029313bytes/51896globalRAM; flash hashes verified. Calibration JSON remains
+identical. Actual serial test returned OK HEAD, HEAD neutral1500us, OFF head test
+complete, then outputs0/hub1/fault0. Physical rotation and neutral accuracy await
+the user's observation; command acknowledgement is not physical confirmation.
+
+User has now visually confirmed the GPIO1 ring lights and the happy OLED face.
+The first-pixel/GPIO12 notes below are historical.
+
 ## Latest pin change: GPIO1
 
 The user observed no light during the GPIO12 whole-ring test and requested
@@ -60,7 +85,8 @@ and timer acknowledgement do not prove that the physical LED lit; user visual
 confirmation is still required. Happy startup selection is source-verified;
 the user had confirmed the OLED itself worked before flashing.
 
-Channel15 uses the existing raw-channel PWM interface if subsequently requested.
+Historical planning note (superseded by dedicated Head mode above): channel15
+was initially assumed to be available through the normal raw-channel interface.
 A continuous-rotation servo needs pulse-width speed/neutral calibration, not a
 joint-angle assumption; the reference1615.28us midpoint is not proof of its stop
 pulse. Channel15 also serves the reference clock-calibration feature, so it is
