@@ -16,6 +16,7 @@
 #include "bench_display.h"
 #include "vendor/face-bitmaps.h"
 #include "web_ui.h"
+#include "ring_light.h"
 
 using namespace sesame;
 namespace {
@@ -51,7 +52,12 @@ bool apOK = false, fault = false;
 uint8_t prescale = 0;
 uint16_t lastTicks[16];
 float lastCommanded[8] = {NAN,NAN,NAN,NAN,NAN,NAN,NAN,NAN};
-bool benchDisplay = true;
+bool benchDisplay = false;
+uint32_t ringOffAt = 0;
+static_assert(sesame_ring::PIN != sesame::SDA && sesame_ring::PIN != sesame::SCL &&
+              sesame_ring::PIN != OE && sesame_ring::PIN != CLOCK_MEASURE_GPIO &&
+              sesame_ring::PIN != 19 && sesame_ring::PIN != 20,
+              "LED test pin conflicts with robot interfaces");
 uint32_t lastPWM = 0, buttonStart = 0;
 enum Owner { NONE, USB, WEB, BUTTON } owner = NONE;
 String ssid, country = "JP";
@@ -227,6 +233,7 @@ void startWifi() {
 
 const char* HELP =
   "help | show | export | status | wifi | face NAME | bench | off | stop | heartbeat\n"
+  "ring test (first LED, dim white, 5 seconds) | ring off\n"
   "arm bench CH (0..180 loose pointer, no legs) | arm joint NAME | arm assembly | arm run\n"
   "angle DEG | us MICROSECONDS | q INTERNAL_DEG | jog DELTA_DEG | sweep LOW HIGH\n"
   "centre (assembly, raw CH0..7=90; ignores trims)\n"
@@ -253,6 +260,18 @@ String dispatchCommand(const char* text, Owner source) {
   if (c.is("show", 1) || c.is("subtrim", 1)) return showCalibration();
   if (c.is("export", 1)) return exportCalibration();
   if (c.is("wifi", 1)) return wifiStatus();
+  if (c.is("ring", 2)) {
+    if (!strcmp(c.words[1], "test")) {
+      if (!sesame_ring::firstPixel(8, 8, 8)) return "ERR RING RMT write";
+      ringOffAt = now + 5000;
+      return "OK RING first pixel GPIO12 dim white 5s";
+    }
+    if (!strcmp(c.words[1], "off")) {
+      ringOffAt = 0;
+      return sesame_ring::firstPixel(0, 0, 0) ? "OK RING OFF" : "ERR RING RMT write";
+    }
+    return "ERR ring test|off";
+  }
   if (c.is("bench", 1)) { benchDisplay = true; return "OK BENCH commanded angles, not feedback"; }
   if (c.is("off", 1)) { outputsOff("command"); return "OK OFF"; }
   if (c.is("stop", 1)) {
@@ -606,7 +625,8 @@ void setup() {
   outputsOff("boot");
   Wire.beginTransmission(OLED_ADDRESS);
   if (!Wire.endTransmission()) screen = display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDRESS, false, false);
-  setFace("rest");
+  setFace("happy");
+  sesame_ring::firstPixel(0, 0, 0);
   uint64_t mac = ESP.getEfuseMac();
   char name[32]; snprintf(name, sizeof(name), "Sesame-S3-%02X%02X", unsigned((mac >> 32)&255), unsigned((mac >> 40)&255)); ssid = name;
   startWifi();
@@ -614,6 +634,10 @@ void setup() {
   Serial.printf("PROFILE %s neutral_us=%.2f manifest=%s\n", PULSE_PROFILE_ID, angleUs(NEUTRAL), MANIFEST_ID);
 }
 void loop() {
+  if (ringOffAt && int32_t(millis() - ringOffAt) >= 0) {
+    ringOffAt = 0;
+    Serial.println(sesame_ring::firstPixel(0, 0, 0) ? "RING OFF automatic" : "ERR RING automatic off");
+  }
   outputService(); buttonService(); serialService(); outputService();
   httpService(); outputService();
   dns.processNextRequest(); faceService(); outputService();
