@@ -54,14 +54,14 @@ uint16_t lastTicks[16];
 float lastCommanded[8] = {NAN,NAN,NAN,NAN,NAN,NAN,NAN,NAN};
 bool benchDisplay = false;
 uint32_t ringOffAt = 0;
-bool headTestRunning = false, headTestNeutral = false;
+bool headTestRunning = false, headTestNeutral = false, headContinuous = false;
 uint32_t headTestStarted = 0;
 static_assert(sesame_ring::PIN != sesame::SDA && sesame_ring::PIN != sesame::SCL &&
               sesame_ring::PIN != OE && sesame_ring::PIN != CLOCK_MEASURE_GPIO &&
               sesame_ring::PIN != 19 && sesame_ring::PIN != 20,
               "LED test pin conflicts with robot interfaces");
 uint32_t lastPWM = 0, buttonStart = 0;
-enum Owner { NONE, USB, WEB, BUTTON } owner = NONE;
+enum Owner { NONE, USB, WEB, BUTTON, AUTO } owner = NONE;
 String ssid, country = "JP";
 int wifiChannel = 1;
 float wifiPower = 8.5;
@@ -80,6 +80,7 @@ const Face faces[] = {
 #undef X
 };
 const Face* face = nullptr;
+bool starEyes = false;
 unsigned faceFrame = 0;
 uint32_t lastFace = 0;
 
@@ -87,10 +88,12 @@ int jointIndex(const char* name) {
   for (int j = 0; j < 8; ++j) if (!strcmp(name, NAMES[j])) return j;
   return -1;
 }
-void setFace(const char* name) {
+bool setFace(const char* name) {
+  if (!strcmp(name, "stars")) { starEyes = true; faceFrame = 0; lastFace = 0; return true; }
   for (const auto& f : faces) if (!strcmp(f.name, name) && f.frames[0]) {
-    face = &f; faceFrame = 0; lastFace = 0; return;
+    face = &f; starEyes = false; faceFrame = 0; lastFace = 0; return true;
   }
+  return false;
 }
 void cancelQueue() { motion = nullptr; sweeping = false; waiting = false; }
 bool clearPWM() {
@@ -104,6 +107,7 @@ bool clearPWM() {
 }
 void outputsOff(const char* reason, ClockOutcome outcome = ClockOutcome::Aborted) {
   headTestRunning = false;
+  headContinuous = false;
   // Assert hardware disable before detaching/cancelling capture or doing I2C.
   digitalWrite(OE, HIGH);
   portENTER_CRITICAL(&clockMux);
@@ -187,6 +191,7 @@ String status() {
     " hub=" + String(ready) + " fault=" + String(fault) + " owner=" + String(int(owner)) +
     " motion=" + String(motion ? motion->name : "none") + " profile=" + PULSE_PROFILE_ID + "\n";
   if (gate.mode == Mode::Head) out += "head_channel=15 requested_us=" + String(gate.headPulseUs, 2) + "\n";
+  out += "disco=" + String(headContinuous ? "on" : "off") + " face=" + String(starEyes ? "stars" : face ? face->name : "none") + "\n";
   for (int j = 0; j < 8; ++j) if (gate.enabled & (1u << j)) {
     out += "CH" + String(gate.channel(j)) + " current=" + String(gate.current[j], 2) +
       " target=" + String(gate.target[j], 2) + " physical=" + String(gate.physical(j), 2) +
@@ -239,6 +244,7 @@ const char* HELP =
   "help | show | export | status | wifi | face NAME | bench | off | stop | heartbeat\n"
   "ring test (all LEDs, white, 10 seconds) | ring off\n"
   "head test (CH15: 1700us 2s, neutral 1500us 1s, then OFF) | head stop\n"
+  "disco on (star eyes, ring on, continuous CH15 rotation) | disco off | face stars\n"
   "arm bench CH (0..180 loose pointer, no legs) | arm joint NAME | arm assembly | arm run\n"
   "angle DEG | us MICROSECONDS | q INTERNAL_DEG | jog DELTA_DEG | sweep LOW HIGH\n"
   "centre (assembly, raw CH0..7=90; ignores trims)\n"
@@ -265,6 +271,21 @@ String dispatchCommand(const char* text, Owner source) {
   if (c.is("show", 1) || c.is("subtrim", 1)) return showCalibration();
   if (c.is("export", 1)) return exportCalibration();
   if (c.is("wifi", 1)) return wifiStatus();
+  if (c.is("disco", 2)) {
+    if (!strcmp(c.words[1], "off")) {
+      outputsOff("disco off"); ringOffAt = 0; sesame_ring::allPixels(0);
+      return "OK DISCO OFF";
+    }
+    if (strcmp(c.words[1], "on")) return "ERR disco on|off";
+    if (gate.active() && !(gate.mode == Mode::Head && headContinuous)) return "ERR off other motion first";
+    if (!ready || fault) return "ERR head hub unavailable";
+    for (int j = 0; j < 8; ++j) if (gate.cal.channel[j] == 15) return "ERR CH15 mapped to a leg";
+    if (!gate.active() && !gate.arm(Mode::Head, -1, now)) return "ERR head arm";
+    gate.headPulseUs = 1700; headContinuous = true; headTestRunning = false; owner = AUTO;
+    ringOffAt = 0; setFace("stars"); benchDisplay = false;
+    const bool lit = sesame_ring::allPixels(64);
+    return "OK DISCO CH15 continuous 1700us face=stars ring=" + String(lit ? "on" : "write-error");
+  }
   if (c.is("head", 2)) {
     if (!strcmp(c.words[1], "stop")) {
       if (gate.mode == Mode::Head) outputsOff("head stop");
@@ -297,7 +318,7 @@ String dispatchCommand(const char* text, Owner source) {
     if (gate.mode == Mode::ClockMeasure) { outputsOff("clock stop"); return "OK OFF"; }
     cancelQueue(); gate.stop(now); return "OK STOP frozen; off releases torque";
   }
-  if (gate.active() && owner != source) return "ERR owned by another transport; off first";
+  if (gate.active() && owner != source && !(owner == AUTO && c.is("face", 2))) return "ERR owned by another transport; off first";
   if (c.is("heartbeat", 1)) { gate.heartbeat(now); return ""; }
   if (clock == ClockCommand::Measure) {
     if (source != USB || !Serial) return "ERR clock measurement requires connected USB owner";
@@ -318,8 +339,7 @@ String dispatchCommand(const char* text, Owner source) {
     return "OK CLOCK generation=" + String(generation) + " target_edges=101 deadline_ms=4000 heartbeat_ms<500; poll clock status";
   }
   if (c.is("face", 2)) {
-    setFace(c.words[1]);
-    if (!face || strcmp(face->name, c.words[1])) return "ERR face name";
+    if (!setFace(c.words[1])) return "ERR face name";
     benchDisplay = false; return "OK FACE";
   }
   if (c.is("arm", 2) || c.is("arm", 3)) {
@@ -569,6 +589,7 @@ void motionService() {
 }
 void outputService() {
   uint32_t now = millis();
+  if (headContinuous && gate.mode == Mode::Head) gate.heartbeat(now);
   if (headTestRunning && gate.mode == Mode::Head) {
     const uint32_t elapsed = now - headTestStarted;
     if (elapsed >= 3000) { outputsOff("head test complete"); return; }
@@ -630,6 +651,21 @@ void faceService() {
     }
     display.display(); return;
   }
+  if (starEyes) {
+    const int8_t dx[10] = {0,4,15,7,9,0,-9,-7,-15,-4};
+    const int8_t dy[10] = {-16,-6,-5,2,13,7,13,2,-5,-6};
+    for (const int cx : {35, 93}) for (int i = 0; i < 10; ++i) {
+      const int next = (i + 1) % 10;
+      display.fillTriangle(cx, 29, cx + dx[i], 29 + dy[i], cx + dx[next], 29 + dy[next], SSD1306_WHITE);
+    }
+    const int8_t mx[6] = {48,52,58,70,76,80};
+    const int8_t my[6] = {49,54,57,57,54,49};
+    for (int i = 0; i < 5; ++i) {
+      display.drawLine(mx[i], my[i], mx[i+1], my[i+1], SSD1306_WHITE);
+      display.drawLine(mx[i], my[i]+1, mx[i+1], my[i+1]+1, SSD1306_WHITE);
+    }
+    display.display(); return;
+  }
   if (!face) return;
   display.drawBitmap(0, 0, face->frames[faceFrame], 128, 64, SSD1306_WHITE);
   display.fillRect(0, 0, 128, 10, SSD1306_BLACK);
@@ -653,13 +689,14 @@ void setup() {
   outputsOff("boot");
   Wire.beginTransmission(OLED_ADDRESS);
   if (!Wire.endTransmission()) screen = display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDRESS, false, false);
-  setFace("happy");
-  sesame_ring::allPixels(0);
+  setFace("stars");
+  sesame_ring::allPixels(64);
   uint64_t mac = ESP.getEfuseMac();
   char name[32]; snprintf(name, sizeof(name), "Sesame-S3-%02X%02X", unsigned((mac >> 32)&255), unsigned((mac >> 40)&255)); ssid = name;
   startWifi();
   Serial.println("READY Sesame S3 calibration+controller; outputs OFF; help");
   Serial.printf("PROFILE %s neutral_us=%.2f manifest=%s\n", PULSE_PROFILE_ID, angleUs(NEUTRAL), MANIFEST_ID);
+  Serial.println(dispatchCommand("disco on", AUTO));
 }
 void loop() {
   if (ringOffAt && int32_t(millis() - ringOffAt) >= 0) {

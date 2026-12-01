@@ -1,6 +1,30 @@
 # Artemis-connected ring diagnostic and startup face — December 1
 
-## Channel15 continuous-rotation head test
+## Current startup: autonomous disco mode
+
+After visually confirming the ring and the rotating head worked, Grisha
+explicitly requested startup star eyes, ring illumination and continuous head
+rotation. This supersedes the earlier test-only/OFF-at-startup descriptions.
+
+Startup now draws two filled five-point star eyes and a smile, with no debug
+banner over that face. The whole-ring GPIO1 white broadcast stays on at64/255.
+Channel15 continuously receives1700us, the same pulse used in the demonstrated
+rotation test. Leg channels remain fullyOFF. Internal AUTO ownership maintains
+only this head mode; it requires neither USB nor a host heartbeat. I2C faults
+still switch outputs off, without automatic rearming after the fault.
+
+`disco on` restores this mode; `disco off` stops the motor and extinguishes the
+ring. `stop`, `off`, `head stop` and BOOT stop motor output. Display-only face
+changes remain available during AUTO ownership. `face stars` selects the new
+face explicitly. There is no automatic leg gait or physical head-angle claim.
+
+Recompiled1031305bytes/51896globalRAM and flashed with verified hashes, no full
+erase. Calibration JSON again unchanged. Actual startup/status after6seconds
+without any external heartbeat: mode8,outputs32768 (CH15 only),hub1,fault0,
+owner4 (AUTO),head_channel15,requested_us1700,disco=on,face=stars. The mode was
+left running as requested. Physical star-eye appearance awaits user feedback.
+
+## Earlier finite channel15 test
 
 User requested the final rotating-servo check and confirmed it is360° continuous
 rotation. Inspection corrected an earlier assumption: this older firmware's
