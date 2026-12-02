@@ -62,7 +62,8 @@ def test_payload_changes_mass_com_and_inertia_without_changing_baseline(design):
     wanted=tensor(base)
     for m,point in [(base.body_mass[bid],base.body_ipos[bid]),(mass,p)]:
         delta=point-expected;wanted+=m*(np.dot(delta,delta)*np.eye(3)-np.outer(delta,delta))
-    assert tensor(loaded)==pytest.approx(wanted,abs=1e-12)
+    # MuJoCo re-diagonalises the full inertia tensor with finite tolerance.
+    assert tensor(loaded)==pytest.approx(wanted,abs=1e-10)
     assert baseline_model(design).body_mass==pytest.approx(base.body_mass)
 
 
