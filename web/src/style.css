@@ -27,10 +27,19 @@ main {
 
 #panel {
   width: 320px;
+  flex: 0 0 320px;
   padding: 16px;
   overflow-y: auto;
   border-left: 1px solid #333;
 }
+
+.load-setting{display:flex;justify-content:space-between;gap:8px;font-size:12px;margin:8px 0}
+.load-setting input{width:85px;background:#282830;color:#fff;border:1px solid #555;padding:5px}
+.load-note{font-size:11px;color:#a8b0bb;margin:8px 0}
+.load-row{display:grid;grid-template-columns:22px 72px 65px 1fr;gap:3px;font-size:10px;line-height:1.7}
+.load-row.blocked{color:#ff8064}
+#apply-load{padding:7px;background:#28393e;color:#def9ff;border:1px solid #566}
+@media(max-width:680px){main{flex-direction:column}#view{flex:none;width:100%;height:48vh}#panel{width:100%;flex:1;min-height:0;border-left:0;border-top:1px solid #333}}
 
 #panel h1 {
   font-size: 18px;

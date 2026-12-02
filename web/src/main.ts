@@ -1,7 +1,8 @@
 // UI thread: PlayCanvas rendering + joint sliders. Physics lives in worker.ts.
 
 import * as pc from "playcanvas";
-import type { GeomMeta, JointInfo, WorkerRequest, WorkerResponse } from "./protocol";
+import type { GeomMeta, JointInfo, WorkerRequest, WorkerResponse, ServoLoadState } from "./protocol";
+import {SERVO_PROFILE} from './servo-physics.mjs';
 import "./style.css";
 
 // mjtGeom enum values we render (subset used by the placeholder model)
@@ -27,6 +28,14 @@ app.innerHTML = `
         <button id="rest">rest</button>
         <button id="stand">stand</button>
       </div>
+      <h2>servo load</h2>
+      <p class="load-note">Finite-voltage DC servos · nominal, unmeasured parameters</p>
+      <label class="load-setting">Added payload (g)<input id="payload" type="number" min="0" step="50" value="0"></label>
+      <label class="load-setting">Supply (V)<input id="voltage" type="number" min=".1" step=".1" value="${SERVO_PROFILE.nominalVoltage}"></label>
+      <label class="load-setting">Torque strength (%)<input id="strength" type="number" min="1" step="10" value="100"></label>
+      <button id="apply-load">Apply load &amp; reset</button>
+      <div id="servo-load-state" aria-live="off"></div>
+      <p class="load-note">Payload is attached 60 mm above the torso origin. Blocked time means high effort, low speed and an unmet target. Effort is not temperature.</p>
       <h2>motions</h2>
       <div id="motions"></div>
       <h2>debug</h2>
@@ -42,7 +51,8 @@ pcApp.setCanvasFillMode(pc.FILLMODE_NONE);
 pcApp.setCanvasResolution(pc.RESOLUTION_AUTO);
 function resize() {
   const rect = canvas.parentElement!.getBoundingClientRect();
-  pcApp.resizeCanvas(rect.width - 320, rect.height);
+  const stacked=window.matchMedia('(max-width:680px)').matches;
+  pcApp.resizeCanvas(Math.max(1,rect.width-(stacked?0:320)),stacked?innerHeight*.48:rect.height);
 }
 window.addEventListener("resize", resize);
 pcApp.start();
@@ -264,7 +274,7 @@ function makeGeomEntity(meta: GeomMeta, index: number): pc.Entity {
     shape.setLocalRotation(qInv);
     shape.setLocalPosition(off);
     const base = meta.name.replace(/_visual$/, "");
-    const asset = new pc.Asset(base, "container", { url: `/meshes/${base}.glb` });
+    const asset = new pc.Asset(base, "container", { url: `${import.meta.env.BASE_URL}meshes/${base}.glb` });
     asset.on("load", () => {
       const inst = (asset.resource as pc.ContainerResource).instantiateRenderEntity();
       inst.findComponents("render").forEach((rc) => {
@@ -324,6 +334,14 @@ const statusEl = document.querySelector<HTMLDivElement>("#status")!;
 const slidersEl = document.querySelector<HTMLDivElement>("#sliders")!;
 let joints: JointInfo[] = [];
 const sliderInputs: HTMLInputElement[] = [];
+let lastLoadPaint=0;
+function paintLoad(load: ServoLoadState | null) {
+  if(!load||performance.now()-lastLoadPaint<120)return;
+  lastLoadPaint=performance.now();
+  const el=document.querySelector<HTMLDivElement>('#servo-load-state')!;
+  el.innerHTML=`<div class="load-note">Torque limit ±${load.limitNm.toFixed(4)} N·m</div>`+
+    joints.map((joint,i)=>`<div class="load-row${load.blocked[i]?' blocked':''}"><span>${joint.name}</span><span>${load.torqueNm[i].toFixed(3)} N·m</span><span>${Math.abs(load.errorDeg[i]).toFixed(1)}° error</span><span>${load.blockedSeconds[i].toFixed(1)}s blocked</span></div>`).join('');
+}
 
 function send(msg: WorkerRequest) {
   worker.postMessage(msg);
@@ -405,6 +423,7 @@ worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
     resize();
     readyResolve?.();
   } else if (msg.type === "frame") {
+    paintLoad(msg.servoLoad);
     applyFrame(msg.xpos, msg.xmat);
     latestSites = msg.sites;
     for (let i = 0; i < siteEntities.length; i++) {
@@ -412,11 +431,22 @@ worker.onmessage = (ev: MessageEvent<WorkerResponse>) => {
     }
   } else if (msg.type === "state") {
     stateWaiters.splice(0).forEach((w) => w(msg));
+  } else if (msg.type === 'loadConfigured') {
+    setSliders(Array(joints.length).fill(0));
+    document.querySelector<HTMLDivElement>('#servo-load-state')!.textContent='Simulation reset; choose a pose or motion.';
+    statusEl.textContent=`MuJoCo · finite-voltage servos · ${(msg.massKg*1000).toFixed(0)} g total`;
   } else if (msg.type === "error") {
     errors.push(msg.message);
+    statusEl.textContent=msg.message;
     console.error("worker error:", msg.message);
   }
 };
+
+document.querySelector<HTMLButtonElement>('#apply-load')!.onclick=()=>send({type:'setLoad',settings:{
+  payloadKg:Number(document.querySelector<HTMLInputElement>('#payload')!.value)/1000,
+  voltage:Number(document.querySelector<HTMLInputElement>('#voltage')!.value),
+  strength:Number(document.querySelector<HTMLInputElement>('#strength')!.value)/100,
+}});
 
 document.querySelector<HTMLInputElement>("#show-skeleton")!.addEventListener("change", (ev) => {
   showSkeleton = (ev.target as HTMLInputElement).checked;

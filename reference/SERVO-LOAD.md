@@ -8,7 +8,7 @@ This is an instructor observation, not a measured current/temperature dataset.
 It is a concrete topic for the [December 15 retrospective](https://github.com/henkaku-center/sim2real/issues/48).
 
 The repository already had nominal 0.176 N·m position-actuator caps. The new
-**servo-load mode** uses the existing rigid-body course twin and MuJoCo's built-in
+**shared servo profile** uses the existing rigid-body course twin and MuJoCo's built-in
 finite-voltage DC motor instead of assuming the old passive joint damper is a
 complete servo model. It exposes failed motion and sustained effort explicitly.
 It does not alter the robot firmware or impose limits on students' own designs.
@@ -31,10 +31,14 @@ cd web && npm run dev
 # Open /servo-load/ on that server.
 ```
 
-The browser load-study page is an interactive replay of those native runs, not
-a replacement browser physics engine. The existing Vite/WASM main simulator and
-APS showcase keep their previous models. `sim/view.py --servo-load` is live
-simulation on the generated course twin, with movable native actuator controls.
+The existing browser simulator now applies this profile in its normal MuJoCo
+worker and adds payload/voltage/strength controls to its existing panel. Its
+geometry and renderer remain the existing assets. Native `sim/view.py` also uses
+the finite-voltage profile by default; `--servo-load` remains a compatibility
+flag, and `--legacy-servos` explicitly selects the original reference actuators.
+The separate `/servo-load/` page remains a supporting replay, not the product
+entry point. APS imports the same committed profile/helper into its existing
+showcase; its GPU adapter remains an approximation, not a MuJoCo implementation.
 Base MJCF/dynamics records and existing system-identification work are preserved.
 
 `--payload-position-m X Y Z` is a torso-local point-mass location; default
@@ -46,7 +50,7 @@ Change the design's actual mass/shape records when modeling a real custom shell.
 
 `manifest/robot.yaml` remains the source of nominal stall torque and no-load
 speed; `manifest/twin.yaml` owns position gain. `manifest/servo-load.yaml` declares
-the optional load profile, reference voltage and diagnostic thresholds.
+the shared load profile, reference voltage and diagnostic thresholds.
 
 - Nominal reference: 0.176 N·m and 60°/0.10 s at 4.8 V. These are not measured
   ratings of the actual units used in class.
@@ -117,3 +121,22 @@ rather than silently tuning a constant until one animation matches.
   nominal motor curve, finite voltage, torque saturation and optional thermal model.
 - [MuJoCo 3.10 integration](https://mujoco.readthedocs.io/en/3.10.0/computation/index.html#numerical-integration):
   implicit integration for velocity-dependent forces.
+
+
+## Shared asset integration
+
+`tools/export_servo_profile.py` generates `web/src/servo-profile.mjs` from the
+canonical manifests, with source hashes; `--check` detects drift. The existing
+web worker uses `servo-physics.mjs` for actuator XML, payload inertia and effort
+telemetry. Browser/native parity tests compare the same existing upstream-body
+asset after the same servo conversion, including a loaded weak-servo scenario.
+No new simulator or second scene was added.
+
+APS publishes those exact committed modules using `scripts/import_servo_physics.py`
+in that repository, with a pinned revision/hash receipt. Its existing MuJoCo
+worker uses the DC actuator directly. Its existing GPU solver bounds combined
+motor/back-EMF impulse and uses the same nominal torque/speed/diagnostic values;
+this approximate solver is tested separately and is not numerically equivalent
+to MuJoCo. Full off-centre payload inertia uses the existing MuJoCo fallback.
+Raw baseline MJCF remains available for legacy calibration/regression consumers;
+`sim.motions.play_native(..., servo_load=True)` selects the shared physical model.

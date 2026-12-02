@@ -2,10 +2,10 @@
 
 Launches the Vite dev server + headless Chrome (system install, no download),
 drives the sim through the window.__sim test hook, and compares qpos after an
-identical command sequence against a native Python run of the same MJCF.
+identical command sequence against a native Python run of the same asset and shared finite-voltage servo profile.
 
 The browser still loads models/sesame.xml, the upstream-body baseline
-(`upstream-v117`), not the course twin; the native side uses the same file.
+(`upstream-v117`), not the course twin; the native side uses the same file and the same servo conversion.
 
 Skipped locally when Chrome or web/node_modules are missing, unless
 REQUIRE_BROWSER_TESTS=1 (set in CI) forces a hard failure.
@@ -28,6 +28,7 @@ import pytest
 from sim.build_mjcf import MODEL_PATH
 from sim.manifest import load_manifest
 from sim.twin import LEGACY_UPSTREAM
+from sim.servo_load import load_model as load_servo_model
 
 REPO_ROOT = Path(__file__).parent.parent
 WEB_DIR = REPO_ROOT / "web"
@@ -123,7 +124,7 @@ def page(dev_server):
 
 
 def native_stand_qpos(steps: int = STEPS) -> np.ndarray:
-    model = mujoco.MjModel.from_xml_path(str(MODEL_PATH))
+    model = load_servo_model(design=LEGACY_UPSTREAM)
     data = mujoco.MjData(model)
     manifest = load_manifest()
     stand = manifest.pose_internal("stand")
@@ -183,7 +184,7 @@ def test_motion_playback_matches_native(page):
             return await sim.getState();
         }"""
     )
-    _, data = play_native("wave", design=LEGACY_UPSTREAM)
+    _, data = play_native("wave", design=LEGACY_UPSTREAM, servo_load=True)
     np.testing.assert_allclose(
         np.array(state["qpos"]),
         data.qpos,
@@ -200,7 +201,7 @@ def test_skeleton_sites_match_native(page):
     from sim.telemetry import skeleton
 
     state = browser_run(page, _stand_ctrl(), STEPS)
-    model = mujoco.MjModel.from_xml_path(str(MODEL_PATH))
+    model = load_servo_model(design=LEGACY_UPSTREAM)
     data = mujoco.MjData(model)
     manifest = load_manifest()
     stand = manifest.pose_internal("stand")
@@ -317,6 +318,27 @@ def test_screenshot_artifact(page):
     ARTIFACTS.mkdir(exist_ok=True)
     page.screenshot(path=str(ARTIFACTS / "browser_shell.png"))
     assert (ARTIFACTS / "browser_shell.png").stat().st_size > 10_000
+
+
+def test_load_controls_use_the_same_native_rigid_body_model(page):
+    from sim.servo_load import default_envelope
+    settings={'payloadKg':.3,'voltage':4.8,'strength':.2}
+    ctrl=_stand_ctrl()
+    state=page.evaluate('''async ([settings,ctrl])=>{
+      const sim=window.__sim;sim.send({type:'pause'});sim.send({type:'setLoad',settings});
+      sim.send({type:'ctrl',values:ctrl});sim.send({type:'run',steps:2000});return await sim.getState();
+    }''',[settings,ctrl])
+    model=load_servo_model(LEGACY_UPSTREAM,payload_kg=.3,envelope=default_envelope(4.8,.2))
+    data=mujoco.MjData(model);data.ctrl[:]=ctrl
+    for _ in range(2000):mujoco.mj_step(model,data)
+    np.testing.assert_allclose(state['qpos'],data.qpos,atol=BROWSER_ATOL)
+    assert state['loadSettings']==settings
+    assert state['servoLoad']['limitNm']==pytest.approx(.0352)
+    assert max(map(abs,state['servoLoad']['torqueNm']))<=.0352+1e-9
+    assert max(state['servoLoad']['blockedSeconds'])>1
+    assert page.locator('#apply-load').is_visible()
+    # Restore the regular scene for subsequent interactive inspection.
+    page.evaluate("window.__sim.send({type:'setLoad',settings:{payloadKg:0,voltage:4.8,strength:1}})")
 
 
 def test_no_console_errors_after_interaction(page):

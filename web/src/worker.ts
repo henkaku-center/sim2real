@@ -4,7 +4,8 @@
 import MainModuleFactory, { type MainModule, type MjModel, type MjData } from "@mujoco/mujoco";
 import modelXml from "../../models/sesame.xml?raw";
 import { ctrlSchedule, motionNames, type ScheduleEntry } from "./motions";
-import type { WorkerRequest, WorkerResponse } from "./protocol";
+import type { WorkerRequest, WorkerResponse, LoadSettings } from "./protocol";
+import { SERVO_PROFILE, servoEnvelope, servoModelXml, payloadXml, principalTensor, ServoTelemetry } from './servo-physics.mjs';
 
 const STEP_MS = 20; // wall-clock cadence of the free-running loop
 const DEFAULT_SETTLE_STEPS = 500; // matches sim/motions.py play_native
@@ -12,6 +13,11 @@ const DEFAULT_SETTLE_STEPS = 500; // matches sim/motions.py play_native
 let mj: MainModule;
 let model: MjModel;
 let data: MjData;
+let vfs: InstanceType<MainModule['MjVFS']>;
+let loadSettings: LoadSettings = {payloadKg: 0, voltage: SERVO_PROFILE.nominalVoltage, strength: 1};
+let baseTorso: {mass: number; center: number[]; tensor: number[]};
+let servoQpos: number[] = [], servoDofs: number[] = [];
+let loadMonitor: ServoTelemetry;
 let running = false;
 let globalStep = 0;
 // Pending motion schedule in absolute step indices (live-loop playback).
@@ -27,7 +33,33 @@ function applyPendingBefore(step: number) {
 function doStep() {
   applyPendingBefore(globalStep);
   mj.mj_step(model, data);
+  sampleLoad();
   globalStep++;
+}
+
+function resetLoad() {
+  const ids = asNumbers(model.actuator_trnid, model.nu * 2);
+  const qpos = asNumbers(model.jnt_qposadr, model.njnt), dofs = asNumbers(model.jnt_dofadr, model.njnt);
+  servoQpos = Array.from({length:model.nu},(_,i)=>qpos[ids[i*2]]);
+  servoDofs = Array.from({length:model.nu},(_,i)=>dofs[ids[i*2]]);
+  loadMonitor = new ServoTelemetry(model.nu,servoEnvelope(loadSettings).torqueLimit);
+}
+
+function sampleLoad() {
+  const q = asNumbers(data.qpos,model.nq), v = asNumbers(data.qvel,model.nv), ctrl = asNumbers(data.ctrl,model.nu);
+  loadMonitor.update(asNumbers(data.actuator_force,model.nu),servoQpos.map((a,i)=>ctrl[i]-q[a]),servoDofs.map(a=>v[a]),model.opt.timestep);
+}
+
+function configureLoad(settings: LoadSettings) {
+  servoEnvelope(settings); // validate before replacing the working simulation
+  if(!Number.isFinite(settings.payloadKg)||settings.payloadKg<0)throw Error('Payload must be finite and nonnegative');
+  const xml = payloadXml(servoModelXml(modelXml,settings),baseTorso,settings.payloadKg);
+  const replacement = mj.MjModel.from_xml_string(xml,vfs);
+  const replacementData = new mj.MjData(replacement);
+  data.delete();model.delete();model=replacement;data=replacementData;
+  loadSettings={...settings};pending=[];globalStep=0;resetLoad();mj.mj_forward(model,data);
+  post({type:'loadConfigured',settings:loadSettings,massKg:asNumbers(model.body_mass,model.nbody).reduce((a,b)=>a+b,0)});
+  const frame=frameMessage();post(frame.msg,frame.transfer);
 }
 
 function post(msg: WorkerResponse, transfer: Transferable[] = []) {
@@ -69,6 +101,8 @@ function stateMessage(): WorkerResponse {
     ctrl: asNumbers(data.ctrl, model.nu),
     time: data.time as number,
     skeleton,
+    servoLoad: loadMonitor.latest,
+    loadSettings,
   };
 }
 
@@ -78,7 +112,7 @@ function frameMessage(): { msg: WorkerResponse; transfer: Transferable[] } {
   const xmat = new Float32Array(asNumbers(data.geom_xmat, n * 9));
   const sites = new Float32Array(asNumbers(data.site_xpos, model.nsite * 3));
   return {
-    msg: { type: "frame", xpos, xmat, sites, time: data.time as number },
+    msg: { type: "frame", xpos, xmat, sites, time: data.time as number, servoLoad: loadMonitor.latest },
     transfer: [xpos.buffer, xmat.buffer, sites.buffer],
   };
 }
@@ -101,7 +135,7 @@ const stlUrls = import.meta.glob("../../assets/mesh/*.stl", {
 
 async function init() {
   mj = await MainModuleFactory();
-  const vfs = new mj.MjVFS();
+  vfs = new mj.MjVFS();
   await Promise.all(
     Object.entries(stlUrls).map(async ([path, url]) => {
       const buf = new Uint8Array(await (await fetch(url)).arrayBuffer());
@@ -111,8 +145,13 @@ async function init() {
       vfs.addBuffer(base, buf);
     }),
   );
-  model = mj.MjModel.from_xml_string(modelXml, vfs);
+  model = mj.MjModel.from_xml_string(servoModelXml(modelXml,loadSettings), vfs);
   data = new mj.MjData(model);
+  const torso=mj.mj_name2id(model,mj.mjtObj.mjOBJ_BODY.value,'torso');
+  baseTorso={mass:asNumbers(model.body_mass,model.nbody)[torso],
+    center:asNumbers(model.body_ipos,model.nbody*3).slice(torso*3,torso*3+3),
+    tensor:principalTensor(asNumbers(model.body_inertia,model.nbody*3).slice(torso*3,torso*3+3),asNumbers(model.body_iquat,model.nbody*4).slice(torso*4,torso*4+4))};
+  resetLoad();
   mj.mj_forward(model, data);
 
   const joints = [];
@@ -183,6 +222,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
         break;
       case "reset":
         mj.mj_resetData(model, data);
+        resetLoad();
         for (let i = 0; i < model.nu; i++) setScalar(data.ctrl, i, 0);
         pending = [];
         globalStep = 0;
@@ -231,6 +271,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
             i++;
           }
           mj.mj_step(model, data);
+          sampleLoad();
           globalStep++;
         }
         const { msg, transfer } = frameMessage();
@@ -241,6 +282,9 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
       }
       case "getState":
         post(stateMessage());
+        break;
+      case 'setLoad':
+        configureLoad(req.settings);
         break;
     }
   } catch (e) {
