@@ -47,15 +47,23 @@ def test_overload_can_stay_short_of_target_and_accumulate_effort_without_motion(
     assert abs(d.actuator_force[0])<=e.stall_torque_Nm+1e-10
 
 
-def test_payload_changes_mass_com_and_inertia_without_changing_baseline():
-    base=baseline_model();bid=mujoco.mj_name2id(base,mujoco.mjtObj.mjOBJ_BODY,'torso')
+@pytest.mark.parametrize('design',[None,'upstream-v117'])
+def test_payload_changes_mass_com_and_inertia_without_changing_baseline(design):
+    base=baseline_model(design);bid=mujoco.mj_name2id(base,mujoco.mjtObj.mjOBJ_BODY,'torso')
     p=np.array([.01,0,.06]);mass=.3
-    loaded=load_model(payload_kg=mass,payload_position_m=p)
+    loaded=load_model(design,payload_kg=mass,payload_position_m=p)
     assert loaded.body_mass.sum()==pytest.approx(base.body_mass.sum()+mass)
     expected=(base.body_mass[bid]*base.body_ipos[bid]+mass*p)/(base.body_mass[bid]+mass)
     assert loaded.body_ipos[bid]==pytest.approx(expected)
     assert loaded.body_inertia[bid].sum()>base.body_inertia[bid].sum()
-    assert baseline_model().body_mass==pytest.approx(base.body_mass)
+    def tensor(model):
+        rotation=np.empty(9);mujoco.mju_quat2Mat(rotation,model.body_iquat[bid]);rotation=rotation.reshape(3,3)
+        return rotation@np.diag(model.body_inertia[bid])@rotation.T
+    wanted=tensor(base)
+    for m,point in [(base.body_mass[bid],base.body_ipos[bid]),(mass,p)]:
+        delta=point-expected;wanted+=m*(np.dot(delta,delta)*np.eye(3)-np.outer(delta,delta))
+    assert tensor(loaded)==pytest.approx(wanted,abs=1e-12)
+    assert baseline_model(design).body_mass==pytest.approx(base.body_mass)
 
 
 def test_added_load_can_prevent_standing_with_same_weak_servo_profile():

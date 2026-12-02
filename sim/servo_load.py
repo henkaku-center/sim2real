@@ -91,8 +91,10 @@ def add_payload(spec, base_model, mass_kg, position_m):
         delta = p-combined
         inertia += m*(np.dot(delta,delta)*np.eye(3)-np.outer(delta,delta))
     body = spec.body('torso')
+    body.explicitinertial = True
     body.mass = mass+mass_kg
     body.ipos = combined
+    body.iquat = [1,0,0,0]  # fullinertia below is in the body frame.
     body.inertia = [0,0,0]
     body.fullinertia = [inertia[0,0],inertia[1,1],inertia[2,2],inertia[0,1],inertia[0,2],inertia[1,2]]
 
