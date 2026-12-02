@@ -32,6 +32,12 @@ function applyPendingBefore(step: number) {
 
 function doStep() {
   applyPendingBefore(globalStep);
+  integrateStep();
+}
+
+// Live and deterministic playback share physics/effort accounting. Command
+// scheduling stays with each caller so queued live commands cannot leak into a replay.
+function integrateStep() {
   mj.mj_step(model, data);
   sampleLoad();
   globalStep++;
@@ -270,9 +276,7 @@ self.onmessage = async (ev: MessageEvent<WorkerRequest>) => {
             setScalar(data.ctrl, schedule[i].channel, schedule[i].value);
             i++;
           }
-          mj.mj_step(model, data);
-          sampleLoad();
-          globalStep++;
+          integrateStep();
         }
         const { msg, transfer } = frameMessage();
         post(msg, transfer);
