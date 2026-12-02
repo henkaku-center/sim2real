@@ -16,19 +16,22 @@ It does not alter the robot firmware or impose limits on students' own designs.
 ## Use
 
 ```sh
+# Existing live browser simulator: use its normal robot and load controls.
+(cd web && npm run dev)
+# Open / on that server.
+
 # Native live rigid-body simulation; use mjpython for the viewer on macOS.
-uv run mjpython sim/view.py --servo-load --payload-kg 0.3 --strength 0.2
-# Linux: uv run python sim/view.py --servo-load ...
+uv run mjpython sim/view.py --payload-kg 0.3 --strength 0.2
+# Linux: uv run python sim/view.py ...
 
 # Deterministic rest → stand experiment, JSON trajectory and per-joint metrics.
 uv run python -m sim.servo_load --payload-kg 0.3 --strength 0.2 --output load.json
 # Keep nominal torque; compare only mass or modelled supply voltage.
 uv run python -m sim.servo_load --payload-kg 0.6 --voltage 4.8 --output nominal.json
 
-# Rebuild the mobile browser replay from actual MuJoCo runs.
+# Optional supporting evidence: rebuild the recorded load-study replay.
 uv run python tools/export_servo_load_demo.py
-cd web && npm run dev
-# Open /servo-load/ on that server.
+# Replay lives at /servo-load/; the existing live simulator remains at /.
 ```
 
 The existing browser simulator now applies this profile in its normal MuJoCo
