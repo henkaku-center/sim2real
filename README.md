@@ -29,11 +29,12 @@ cd web && npm ci && npm run dev   # browser sim at http://localhost:5173
 
 ### Servo load and sustained stalls
 
-[Servo-load mode](reference/SERVO-LOAD.md) adds finite-voltage DC servos, payload
+The [shared servo model](reference/SERVO-LOAD.md) adds finite-voltage DC servos, payload
 mass/centre-of-mass/inertia, and per-joint torque, tracking error and sustained
 effort diagnostics to the existing rigid-body twin. Run
 `uv run python -m sim.servo_load --payload-kg 0.3 --strength 0.2 --output load.json`,
-or open `/servo-load/` on the web dev server for replayed load experiments.
+or use the load controls in the existing browser simulator. The native viewer
+uses the same servo profile by default. `/servo-load/` remains a supporting replay.
 These are nominal scenarios, not calibrated temperature or melting predictions.
 
 ### December 15 student retrospective
@@ -82,7 +83,7 @@ manifest/robot.yaml     # APS-owned contract: joints, pins, limits, calibration 
 manifest/twin.yaml      # twin inputs: default hardware and design, mass table, nominal actuator/contact values
 models/<design>.xml     # generated MJCF per printing design; default internal-frame-s3 (sim/twin.py)
 assets/printing/<design>/dynamics.json   # the same twin as a typed record for consumers without MuJoCo
-models/sesame.xml       # upstream narrow-body baseline, named upstream-v117; the browser still loads this one
+models/sesame.xml       # upstream narrow-body baseline, named upstream-v117; the browser uses this geometry with the shared servo profile
 assets/                 # GLB exports, .blend sources
 sim/                    # Python: mujoco native, Gymnasium env, later MJX
 web/                    # Vite + TS + @mujoco/mujoco + PlayCanvas

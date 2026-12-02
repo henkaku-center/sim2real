@@ -1,4 +1,4 @@
-# Optional load-study profile. Nominal torque/speed remain in robot.yaml;
+# Shared native/browser/APS servo profile. Nominal torque/speed remain in robot.yaml;
 # the position gain remains in twin.yaml. No measured hardware fit is claimed.
 version: 1
 status: unmeasured-nominal

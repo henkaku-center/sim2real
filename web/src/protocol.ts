@@ -19,6 +19,20 @@ export interface GeomMeta {
   meshQuat?: [number, number, number, number];
 }
 
+export interface ServoLoadState {
+  torqueNm: number[];
+  limitNm: number;
+  errorDeg: number[];
+  speedDegS: number[];
+  effortFraction: number[];
+  blocked: boolean[];
+  blockedSeconds: number[];
+  effortSquaredSeconds: number[];
+  temperaturePrediction: false;
+}
+
+export interface LoadSettings { payloadKg: number; voltage: number; strength: number }
+
 export type WorkerRequest =
   | { type: "init" }
   | { type: "setCtrl"; channel: number; value: number }
@@ -29,6 +43,7 @@ export type WorkerRequest =
   | { type: "run"; steps: number } // deterministic stepping (pause first)
   | { type: "motion"; name: string } // schedule motion in the live loop
   | { type: "runMotion"; name: string; settleSteps?: number } // deterministic
+  | { type: "setLoad"; settings: LoadSettings }
   | { type: "getState" };
 
 export type WorkerResponse =
@@ -48,6 +63,8 @@ export type WorkerResponse =
       time: number;
       // rig: world position of every named site (skeleton tracking points)
       skeleton: Record<string, [number, number, number]>;
+      servoLoad: ServoLoadState | null;
+      loadSettings: LoadSettings;
     }
   | {
       type: "frame";
@@ -56,5 +73,7 @@ export type WorkerResponse =
       xmat: Float32Array;
       sites: Float32Array; // rig site world positions, 3 per site
       time: number;
+      servoLoad: ServoLoadState | null;
     }
+  | { type: "loadConfigured"; settings: LoadSettings; massKg: number }
   | { type: "error"; message: string };

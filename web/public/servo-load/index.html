@@ -2,7 +2,7 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f4f2;color:#292d32;font:16px/1.5 system-ui}main{max-width:920px;margin:auto;padding:24px}h1{font-size:clamp(25px,5vw,40px);line-height:1.1;letter-spacing:-.035em}p{max-width:72ch}small,.muted{color:#626870}select,button{font:inherit;padding:10px;border:1px solid #ccc;border-radius:7px;background:white;color:inherit}select{max-width:100%}#case{width:100%}button{cursor:pointer}canvas{width:100%;display:block;border-radius:12px;background:#182027}#scene{height:320px;margin:16px 0}#chart{height:150px}nav{display:flex;align-items:center;gap:12px}input{flex:1;min-width:0;accent-color:#0e8595}.readouts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}.value{font-size:24px;font-weight:650;display:block}.card{padding:12px;background:white;border-radius:8px}#status{min-height:1.5em;font-weight:600}.links{font-size:14px}a{color:#086c8e}@media(max-width:550px){main{padding:18px}.readouts{grid-template-columns:1fr 1fr}.value{font-size:21px}#scene{height:260px}}
 </style><main>
-<small>APS-II · SIM-TO-REAL STUDY</small><h1>What happens when a servo cannot lift the load?</h1>
+<small>APS-II · SIM-TO-REAL STUDY</small><p><a href="../">Open the existing live simulator</a> · This page is a supporting replay.</p><h1>What happens when a servo cannot lift the load?</h1>
 <p>Replay the same stand command on the course rigid-body twin with different payloads and available torque. These trajectories come from native MuJoCo—not an animated pose sequence.</p>
 <label for="case">Load experiment</label><select id="case" disabled><option>Loading trajectories…</option></select>
 <p id="assumptions" class="muted"></p><canvas id="scene" aria-label="Rigid-body robot replay"></canvas>
