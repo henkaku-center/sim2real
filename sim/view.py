@@ -36,9 +36,19 @@ def main() -> None:
         help="manifest pose to command at startup (default: stand)",
     )
     parser.add_argument("--design", help="model name (default: the course twin)")
+    parser.add_argument('--servo-load', action='store_true', help='use the nominal finite-voltage servo load model')
+    parser.add_argument('--payload-kg', type=float, default=0)
+    parser.add_argument('--voltage', type=float)
+    parser.add_argument('--strength', type=float, default=1, help='scenario multiplier, not a measured servo rating')
     args = parser.parse_args()
 
-    model = mujoco.MjModel.from_xml_path(str(model_path(args.design)))
+    if args.servo_load or args.payload_kg or args.voltage is not None or args.strength != 1:
+        from sim.servo_load import load_model, default_envelope
+        envelope = default_envelope(args.voltage,args.strength)
+        model = load_model(args.design,args.payload_kg,envelope=envelope)
+        print(f'Nominal DC servo envelope: {envelope.stall_torque_Nm:.4f} N m; thermal prediction unavailable')
+    else:
+        model = mujoco.MjModel.from_xml_path(str(model_path(args.design)))
     data = mujoco.MjData(model)
     pose = manifest.pose_internal(args.pose)
     data.ctrl[:] = [pose[j.name] for j in manifest.joints]
