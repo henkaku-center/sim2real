@@ -27,6 +27,22 @@ cd web && npm ci && npm run dev   # browser sim at http://localhost:5173
 
 ## Documents
 
+### Servo load and sustained stalls
+
+[Servo-load mode](reference/SERVO-LOAD.md) adds finite-voltage DC servos, payload
+mass/centre-of-mass/inertia, and per-joint torque, tracking error and sustained
+effort diagnostics to the existing rigid-body twin. Run
+`uv run python -m sim.servo_load --payload-kg 0.3 --strength 0.2 --output load.json`,
+or open `/servo-load/` on the web dev server for replayed load experiments.
+These are nominal scenarios, not calibrated temperature or melting predictions.
+
+### December 15 student retrospective
+
+[Issue #48](https://github.com/henkaku-center/sim2real/issues/48) contains the
+student-agent prompt for reviewing three months of project work, correcting the
+executive summary with the student, and proposing course improvements and PRs.
+December 15, 2026 is the planned in-class launch, not a submission deadline.
+
 ### Agent-driven, FreeCAD-free battery cradle
 
 The [battery-cradle generator](reference/BATTERY-CRADLE.md) takes dimensions on

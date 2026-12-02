@@ -1,0 +1,20 @@
+# Optional load-study profile. Nominal torque/speed remain in robot.yaml;
+# the position gain remains in twin.yaml. No measured hardware fit is claimed.
+version: 1
+status: unmeasured-nominal
+nominal_voltage_v: 4.8
+mechanical_joint_damping_Nm_s_per_rad: 0.0
+# Motor back-EMF replaces the old joint-damping torque/speed approximation.
+# Bearing friction and gear efficiency have not been identified.
+blocked_detection:
+  minimum_effort_fraction: 0.90
+  minimum_error_deg: 5.0
+  maximum_speed_deg_s: 5.0
+thermal:
+  status: unmeasured
+  temperature_prediction: false
+  note: >-
+    Accumulated squared normalised effort is a relative drive/heating proxy,
+    not joules, winding temperature, case temperature or print-softening time.
+    Stall torque is not a continuous-duty rating. Equivalent DC parameters
+    derived from torque and speed are not measured winding resistance/current.

@@ -1,0 +1,119 @@
+# Servo load, stalled motion and heating — December 2, 2026
+
+## Why this exists
+
+Grisha reported that heavier student robots did not reach their standing pose:
+the servos kept trying, heated up, and softened/melted the printed leg casts.
+This is an instructor observation, not a measured current/temperature dataset.
+It is a concrete topic for the [December 15 retrospective](https://github.com/henkaku-center/sim2real/issues/48).
+
+The repository already had nominal 0.176 N·m position-actuator caps. The new
+**servo-load mode** uses the existing rigid-body course twin and MuJoCo's built-in
+finite-voltage DC motor instead of assuming the old passive joint damper is a
+complete servo model. It exposes failed motion and sustained effort explicitly.
+It does not alter the robot firmware or impose limits on students' own designs.
+
+## Use
+
+```sh
+# Native live rigid-body simulation; use mjpython for the viewer on macOS.
+uv run mjpython sim/view.py --servo-load --payload-kg 0.3 --strength 0.2
+# Linux: uv run python sim/view.py --servo-load ...
+
+# Deterministic rest → stand experiment, JSON trajectory and per-joint metrics.
+uv run python -m sim.servo_load --payload-kg 0.3 --strength 0.2 --output load.json
+# Keep nominal torque; compare only mass or modelled supply voltage.
+uv run python -m sim.servo_load --payload-kg 0.6 --voltage 4.8 --output nominal.json
+
+# Rebuild the mobile browser replay from actual MuJoCo runs.
+uv run python tools/export_servo_load_demo.py
+cd web && npm run dev
+# Open /servo-load/ on that server.
+```
+
+The browser load-study page is an interactive replay of those native runs, not
+a replacement browser physics engine. The existing Vite/WASM main simulator and
+APS showcase keep their previous models. `sim/view.py --servo-load` is live
+simulation on the generated course twin, with movable native actuator controls.
+Base MJCF/dynamics records and existing system-identification work are preserved.
+
+`--payload-position-m X Y Z` is a torso-local point-mass location; default
+`0 0 0.06`. Total mass, centre of mass and inertia are updated by the parallel
+axis theorem. This models an attached weight, not additional collision geometry.
+Change the design's actual mass/shape records when modeling a real custom shell.
+
+## Mechanical model
+
+`manifest/robot.yaml` remains the source of nominal stall torque and no-load
+speed; `manifest/twin.yaml` owns position gain. `manifest/servo-load.yaml` declares
+the optional load profile, reference voltage and diagnostic thresholds.
+
+- Nominal reference: 0.176 N·m and 60°/0.10 s at 4.8 V. These are not measured
+  ratings of the actual units used in class.
+- MuJoCo 3.10 `dcmotor`, position input, finite controller drive voltage and
+  explicit symmetric torque clamp. The existing N·m/rad gain is converted to
+  V/rad for this pinned API. Later MuJoCo documentation has different input/gain
+  semantics; do not copy it into 3.10 without testing.
+- Motor back-EMF produces the nominal declining torque/speed line. The old
+  torque/speed joint damping is removed in this mode to avoid counting it twice.
+  Unidentified mechanical damping is zero in this profile, not a measurement.
+- The supply-voltage and strength controls are scenario assumptions. Lower
+  voltage reduces modelled stall torque and no-load speed; strength scales
+  torque. They are not claims that a real servo supports arbitrary voltages.
+- `implicitfast` integrates velocity-dependent actuator forces. The initial
+  Euler experiment was unstable on small link inertias; it is not retained.
+- Positive and negative actuator torque, including backdriving, are capped.
+  The stall-based clamp is **not** a measured continuous-duty rating.
+
+The force equivalent depends on pose: for a vertical force at a paw,
+`moment_arm = |axis · ((paw − hinge) × vertical)|`, and the isolated hinge
+equivalent is `torque_limit / moment_arm`. Near zero moment arm it is reported
+as unavailable, not infinite carrying capacity. Whole-robot support depends on
+contacts, friction, mass distribution, balance and structural strength. The
+path into standing can be harder than holding an exactly aligned final pose.
+
+## What is measured in a simulated run
+
+Each joint reports applied torque, fraction of the modelled limit, target error,
+speed, near-stall duration, longest near-stall episode and integrated squared
+normalised effort. Near-stall means ≥90% effort, ≥5° unmet target and ≤5°/s speed;
+these are diagnostic thresholds, not automatic firmware stop requirements.
+
+`∫(torque / torque_limit)² dt` is a **relative effort/heating proxy**, in seconds.
+It stays positive while a stalled motor is trying, even when mechanical power
+is near zero. It is not joules, current, winding/case temperature, print temperature
+or time until softening. Normalisation also means it is not an absolute heating
+comparison across different servo/voltage/strength profiles.
+
+The DC electrical parameters inferred from torque and speed are an effective
+curve fit, not measured winding resistance or gear efficiency. MuJoCo's thermal
+model exists, but enabling it with guessed constants would manufacture a melting
+prediction. Actual current/torque calibration, losses, case-to-cast heat transfer,
+cooling, printed material and fabrication settings are still missing. Existing
+observations are useful; nobody needs to reproduce a melting event to contribute.
+
+## Evidence and limitations
+
+Numerical tests verify torque/speed endpoints, voltage/strength effects,
+backdrive clipping, persistent overload with almost no motion, combined payload
+mass/COM/inertia, and pose-dependent force units. The same nominally weak
+stress-test servo profile reaches standing at reference mass but stays about
+81° short at the foot joints with an added 300 g, accumulating near-stall time.
+The 20% strength value is deliberately a hypothetical stress test, **not** an
+estimate of the students' servo quality.
+
+At nominal strength this reference geometry can stand with an added 600 g.
+That result does not disprove the reported hardware failure. Binding, voltage
+sag, damaged units, different geometry, mass distribution and unmeasured servo
+parameters remain possible contributors. Calibration should explain discrepancies
+rather than silently tuning a constant until one animation matches.
+
+## Primary references checked December 2
+
+- [TowerPro MG90S specification](https://www.towerpro.com.tw/product/mg90s-3/):
+  nominal torque/speed reference. Its listed temperature range is not a printed
+  cast melting threshold.
+- [MuJoCo 3.10 DC-motor actuator](https://mujoco.readthedocs.io/en/3.10.0/XMLreference.html#actuator-dcmotor):
+  nominal motor curve, finite voltage, torque saturation and optional thermal model.
+- [MuJoCo 3.10 integration](https://mujoco.readthedocs.io/en/3.10.0/computation/index.html#numerical-integration):
+  implicit integration for velocity-dependent forces.

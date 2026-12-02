@@ -1,0 +1,49 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sesame · Servo load study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4f2;color:#292d32;font:16px/1.5 system-ui}main{max-width:920px;margin:auto;padding:24px}h1{font-size:clamp(25px,5vw,40px);line-height:1.1;letter-spacing:-.035em}p{max-width:72ch}small,.muted{color:#626870}select,button{font:inherit;padding:10px;border:1px solid #ccc;border-radius:7px;background:white;color:inherit}select{max-width:100%}#case{width:100%}button{cursor:pointer}canvas{width:100%;display:block;border-radius:12px;background:#182027}#scene{height:320px;margin:16px 0}#chart{height:150px}nav{display:flex;align-items:center;gap:12px}input{flex:1;min-width:0;accent-color:#0e8595}.readouts{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}.value{font-size:24px;font-weight:650;display:block}.card{padding:12px;background:white;border-radius:8px}#status{min-height:1.5em;font-weight:600}.links{font-size:14px}a{color:#086c8e}@media(max-width:550px){main{padding:18px}.readouts{grid-template-columns:1fr 1fr}.value{font-size:21px}#scene{height:260px}}
+</style><main>
+<small>APS-II · SIM-TO-REAL STUDY</small><h1>What happens when a servo cannot lift the load?</h1>
+<p>Replay the same stand command on the course rigid-body twin with different payloads and available torque. These trajectories come from native MuJoCo—not an animated pose sequence.</p>
+<label for="case">Load experiment</label><select id="case" disabled><option>Loading trajectories…</option></select>
+<p id="assumptions" class="muted"></p><canvas id="scene" aria-label="Rigid-body robot replay"></canvas>
+<nav><button id="play" disabled>Play</button><input id="time" aria-label="Simulation time" type="range" min="0" max="8" step=".04" value="0"><output id="clock">0.00 s</output></nav>
+<p id="status"></p><label>Inspect joint <select id="joint"></select></label>
+<div class="readouts"><div class="card"><small>Applied torque</small><span class="value" id="torque">—</span><small id="limit"></small></div><div class="card"><small>Target error</small><span class="value" id="error">—</span><small>Internal angle; rest = 0°</small></div><div class="card"><small>Near-stall time</small><span class="value" id="blocked">—</span><small>High effort, low speed, unmet target</small></div></div>
+<canvas id="chart" aria-label="Target and actual joint angle over time"></canvas><small>Orange: target · cyan: actual angle</small>
+<p id="effort"></p><p><strong>Stall torque is not a continuous-duty rating.</strong> A motionless motor can keep driving and heating. The relative effort integral shown here is not temperature or melting time; electrical losses, cooling and print-material behaviour still need calibration.</p>
+<p class="muted">Nominal MG90S reference: 0.176 N·m and 0.10 s/60° at 4.8 V. Added payload is a torso-fixed point mass 60 mm above its origin. The 20% setting is a hypothetical stress test—not a measurement of your servo. Perfectly vertical alignment can reduce the torque needed to hold a load; the difficult part may be getting there. This model does not establish which cause dominated a particular hardware failure.</p>
+<p class="links"><a href="https://github.com/henkaku-center/sim2real/blob/main/reference/SERVO-LOAD.md">Model, evidence and commands</a> · <a href="https://github.com/henkaku-center/sim2real/issues/48">December 15 student retrospective</a></p>
+</main><script type="module">
+const $=id=>document.getElementById(id),scene=$('scene'),chart=$('chart');
+let cases=[],selected=0,playing=false,last=0,t=0;
+const size=canvas=>{const r=canvas.getBoundingClientRect(),d=Math.min(2,devicePixelRatio);canvas.width=r.width*d;canvas.height=r.height*d;const c=canvas.getContext('2d');c.setTransform(d,0,0,d,0,0);return[c,r.width,r.height]};
+function draw(){
+ const data=cases[selected];if(!data)return;
+ const frame=data.samples[Math.min(data.samples.length-1,Math.floor(t/(data.samples[1].time-data.samples[0].time)))],j=+$('joint').value;
+ const [c,w,h]=size(scene);c.fillStyle='#182027';c.fillRect(0,0,w,h);
+ const project=p=>[w/2+(p[0]*.75-p[1]*.66)*w*2.5,h*.72+(p[0]*.3+p[1]*.34-p[2])*w*2.5];
+ const line=(a,b,color,width)=>{c.beginPath();c.moveTo(...project(a));c.lineTo(...project(b));c.strokeStyle=color;c.lineWidth=width;c.stroke()};
+ for(let v=-.2;v<=.201;v+=.04){line([v,-.2,0],[v,.2,0],'#30424b',1);line([-.2,v,0],[.2,v,0],'#30424b',1)}
+ const site=name=>frame.sites[data.site_names.indexOf(name)],legs=['front_left','front_right','back_right','back_left'];
+ const hips=legs.map(l=>site(l+'_hip'));
+ for(let i=0;i<4;i++)line(hips[i],hips[(i+1)%4],'#e8ecee',6);
+ const footNames={front_left:'L3',front_right:'R3',back_left:'L4',back_right:'R4'};
+ for(const leg of legs){const index=data.joint_order.indexOf(footNames[leg]);const color=frame.blocked[index]?'#ff664d':frame.effort_fraction[index]>.7?'#f7b858':'#62e4ec';line(site(leg+'_hip'),site(leg+'_knee'),'#d9e2e4',5);line(site(leg+'_knee'),site(leg+'_paw'),color,5)}
+ c.fillStyle='#cddbe2';c.font='13px system-ui';c.fillText(`${(data.total_mass_kg*1000).toFixed(0)} g total · ${frame.height_m.toFixed(3)} m body height`,15,24);
+ $('clock').textContent=`${t.toFixed(2)} s`;$('time').value=t;
+ $('torque').textContent=`${frame.torque_Nm[j].toFixed(3)} N·m`;$('limit').textContent=`Limit ±${data.stall_torque_Nm.toFixed(4)} N·m`;
+ $('error').textContent=`${Math.abs(frame.error_deg[j]).toFixed(1)}°`;$('blocked').textContent=`${frame.blocked_s[j].toFixed(2)} s`;
+ $('status').textContent=t<1?'Resting before the command':frame.blocked.some(Boolean)?'Some servos are driving hard without reaching the target':'Stand command held — inspect actual motion and effort';
+ $('effort').textContent=`Selected joint: accumulated relative drive effort ${frame.effort_squared_s[j].toFixed(2)} s, calculated as ∫(torque / torque limit)² dt. Holding effort counts even when motion stops.`;
+ const [q,cw,ch]=size(chart);q.fillStyle='#182027';q.fillRect(0,0,cw,ch);const px=x=>10+x/8*(cw-20),py=x=>ch-14-(x+10)/120*(ch-28);
+ for(const [field,color]of [['target_deg','#f7b858'],['actual_deg','#62e4ec']]){q.beginPath();data.samples.forEach((s,i)=>i?q.lineTo(px(s.time),py(s[field][j])):q.moveTo(px(s.time),py(s[field][j])));q.strokeStyle=color;q.lineWidth=2;q.stroke()}
+ q.beginPath();q.moveTo(px(t),0);q.lineTo(px(t),ch);q.strokeStyle='#ffffff80';q.lineWidth=1;q.stroke();
+}
+function change(){playing=false;$('play').textContent='Play';t=0;const d=cases[selected];$('assumptions').textContent=`${d.total_mass_kg.toFixed(3)} kg total · ${(d.envelope.strength_scale*100).toFixed(0)}% nominal torque · ${d.envelope.supply_voltage_v} V · unmeasured parameters`;draw()}
+$('case').onchange=()=>{selected=+$('case').value;change()};$('joint').onchange=draw;
+$('time').oninput=()=>{playing=false;$('play').textContent='Play';t=+$('time').value;draw()};
+$('play').onclick=()=>{playing=!playing;if(t>=7.96)t=0;$('play').textContent=playing?'Pause':'Play';last=performance.now()};
+function tick(now){if(playing){t=Math.min(7.96,t+(now-last)/1000);draw();if(t>=7.96){playing=false;$('play').textContent='Play'}}last=now;requestAnimationFrame(tick)}
+try{const r=await fetch('./cases.json');if(!r.ok)throw Error('Trajectories unavailable');cases=(await r.json()).cases;$('case').innerHTML=cases.map((c,i)=>`<option value="${i}">${c.label}</option>`).join('');$('case').disabled=false;$('play').disabled=false;$('joint').innerHTML=cases[0].joint_order.map((n,i)=>`<option value="${i}">${n}</option>`).join('');$('joint').value=cases[0].joint_order.indexOf('L3');change();requestAnimationFrame(tick);window.servoLoadReplay={cases,draw};}catch(e){$('status').textContent=e.message}
+window.addEventListener('resize',draw);
+</script></html>
