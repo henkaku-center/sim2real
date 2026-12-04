@@ -8,7 +8,7 @@
     "name": "MuJoCo",
     "version": "3.10.0"
   },
-  "generated_on": "Darwin x86_64, Python 3.12.13",
+  "generated_on": "Darwin arm64, Python 3.12.12",
   "inputs": {
     "models/internal-frame-s3.xml": "5457896080f18f9f6ff1b06568c0ade07bb4229886f975fb153f885dd69bea2c",
     "assets/printing/internal-frame-s3/dynamics.json": "0be5273f5929a072d294b2d6d293420b93b527a34ca17fbd9abda49d2ba32653",
@@ -18,7 +18,7 @@
     "manifest/motions.yaml": "ffffa42423cdbe05068eb627ea487ee6903f61faa8640e35ea6c441e2054bd9f",
     "sim/twin_evidence.py": "05b1ea45778553a3fbe0835c2c42586107687b21bb5d50a027c202bc91dc082f",
     "sim/telemetry.py": "9dfa59ef2daa5bae07d65096180128efe3ba6f97dffc025e24ae7aaf87ee20eb",
-    "sim/motions.py": "8da8dc663f5629dcf639e8454de3e3a22f3b4b6bd4823cc35f6e47cc4afce3e5"
+    "sim/motions.py": "3dea9029f87a77e88381a8368af319a223a41873eb7ec5433c5fcd8b7f0bcf19"
   },
   "mass": {
     "internal-frame-s3": {
@@ -209,44 +209,44 @@
   "stand_reference": {
     "steps": 1000,
     "internal-frame-s3": [
-      -0.0021368381772429983,
-      2.8268321539068087e-05,
-      0.048798549730854866,
-      0.9999999996036403,
-      -1.4365049979526575e-06,
-      1.3545996809050204e-05,
-      -2.4640654741411957e-05,
-      0.7853908404855395,
+      -0.002136838177243145,
+      2.8268321538979444e-05,
+      0.04879854973085486,
+      0.9999999996036402,
+      -1.4365049979604207e-06,
+      1.3545996809054622e-05,
+      -2.4640654742044664e-05,
+      0.7853908404855394,
       1.5707884939611443,
-      0.7853936279811604,
-      1.5708033114778799,
+      0.7853936279811605,
+      1.5708033114778797,
       0.7853910662203754,
       1.5707850291618755,
       0.7853938307306142,
       1.5708021670576708
     ],
     "internal-frame-s3-two-eyes": [
-      -0.00016341007923322535,
-      2.874963389037833e-05,
-      0.048785665205860695,
+      -0.0001634100792333717,
+      2.8749633890288565e-05,
+      0.0487856652058607,
       0.9999999996167068,
-      -1.4743433236160584e-06,
-      2.4824944331480005e-05,
-      -1.2171150883818485e-05,
-      0.7854022763542847,
+      -1.4743433236377334e-06,
+      2.4824944331495496e-05,
+      -1.2171150884268203e-05,
+      0.7854022763542848,
       1.5707909857382287,
-      0.7854045405016695,
-      1.5708170076929322,
+      0.7854045405016694,
+      1.570817007692932,
       0.7854024804231255,
-      1.570787635436785,
-      0.7854046483267456,
+      1.5707876354367847,
+      0.7854046483267455,
       1.5708158149943194
     ]
   },
   "motions": {
     "bow": {
       "internal-frame-s3": {
-        "disp_x": 0.004571,
+        "disp_x": 0.004572,
         "disp_y": 0.000264,
         "yaw_deg": 0.305949,
         "final_z": 0.048799,
@@ -269,9 +269,9 @@
         }
       },
       "internal-frame-s3-two-eyes": {
-        "disp_x": 0.004161,
-        "disp_y": -1.5e-05,
-        "yaw_deg": -1.420626,
+        "disp_x": 0.003862,
+        "disp_y": 0.000246,
+        "yaw_deg": -1.14674,
         "final_z": 0.048786,
         "min_z": 0.017428,
         "max_z": 0.060418,
@@ -279,10 +279,10 @@
         "pitch_max": 0.003323,
         "upright_final": 1.0,
         "paw_air_frac": {
-          "R4": 0.156667,
+          "R4": 0.157917,
           "R3": 0.412917,
           "L3": 0.413333,
-          "L4": 0.151667
+          "L4": 0.150833
         },
         "paw_max_z": {
           "R4": 0.016532,
@@ -1161,11 +1161,11 @@
     "method": "Each motion replayed with every commanded angle 1e-09 rad larger; end_shift_mm is the largest change of the final torso position. Above 0.1 mm the motion is `sensitive` and compared with the loose tolerances.",
     "bow": {
       "internal-frame-s3": {
-        "end_shift_mm": 6.443205,
+        "end_shift_mm": 6.443563,
         "sensitive": true
       },
       "internal-frame-s3-two-eyes": {
-        "end_shift_mm": 10.020945,
+        "end_shift_mm": 9.724192,
         "sensitive": true
       }
     },
