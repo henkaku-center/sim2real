@@ -3,8 +3,6 @@
 APS-II, Sesame S3 kit (ESP32-S3 SuperMini + PCA9685 servo hub + SSD1306 OLED).
 Build period: October to December 2026. Earlier step-by-step notes are in PR #16.
 
-![Olo, final build](olo-final.jpg)
-
 ## What Olo is
 
 Olo is a small dancing robot. It started as the 4-leg Sesame S3 and ended as a 3-segment, 6-leg centipede (12 servos), with these parts:
@@ -28,7 +26,7 @@ The idea: I love dancing but I'm always the last one on the dance floor, so I bu
 
 - **Dance:** choreographed by side. All left legs move together, then all right legs, on a steady beat, and the eyes enjoy it.
 - **Walk:** a tripod gait (front-right, middle-left and rear-right step together, then the other three).
-- **Power:** it runs from a USB-C wall charger. Final demo photo above.
+- **Power:** it runs from a USB-C wall charger.
 
 ## Timeline
 
