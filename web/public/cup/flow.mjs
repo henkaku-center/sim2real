@@ -1,0 +1,78 @@
+// Quasi-static, vented reservoir and a single liquid column in a smooth tube.
+// Lengths in mm, time in seconds, liquid inventories in mm³.
+export function centerline(d) {
+  const points = [d.start];
+  for (const segment of d.segments) {
+    const [a, b] = segment;
+    const [x, z] = points.at(-1);
+    if (!b) {
+      const n = Math.ceil(Math.hypot(a[0]-x, a[1]-z));
+      for (let i=1; i<=n; i++) points.push([x+(a[0]-x)*i/n, z+(a[1]-z)*i/n]);
+      continue;
+    }
+    // Circle through start, midpoint and end.
+    const u=a[0]-x, v=a[1]-z, w=b[0]-x, k=b[1]-z;
+    const det=2*(u*k-v*w);
+    const cx=((u*u+v*v)*k-(w*w+k*k)*v)/det;
+    const cz=(u*(w*w+k*k)-w*(u*u+v*v))/det;
+    const t0=Math.atan2(-cz,-cx);
+    let dt=Math.atan2(k-cz,w-cx)-t0;
+    if (dt*det<=0) dt+=Math.sign(det)*2*Math.PI;
+    const r=Math.hypot(cx,cz), n=Math.ceil(Math.abs(dt)*r);
+    for (let i=1; i<=n; i++) {
+      const t=t0+dt*i/n;
+      points.push([x+cx+r*Math.cos(t),z+cz+r*Math.sin(t)]);
+    }
+  }
+  return points;
+}
+
+export function experiment(d, fillML, primed) {
+  const path=centerline(d), lengths=[0], area=Math.PI*d.boreRadius**2;
+  for (let i=1; i<path.length; i++)
+    lengths.push(lengths[i-1]+Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1]));
+  const end=lengths.at(-1);
+  let front=primed?end:0, bulk=fillML*1000-area*front, lost=0;
+  const dz=(d.height-d.wall)/120;
+  const rings=Array.from({length:120},(_,i)=>{
+    const z=d.wall+(i+.5)*dz;
+    return [z,d.baseRadius+(d.rimRadius-d.baseRadius)*z/d.height-d.wall];
+  });
+  function step(degrees,dt) {
+    const angle=degrees*Math.PI/180, s=Math.sin(angle), c=Math.cos(angle);
+    const height=([x,z])=>z*c-x*s;
+    function below(level) {
+      let vol=0;
+      for (const [z,r] of rings) {
+        const span=Math.abs(s)*r, h=level-z*c;
+        if (h>=span) vol+=Math.PI*r*r*dz;
+        else if (h> -span) {
+          const u=h/span;
+          vol+=r*r*dz*(Math.acos(-u)+u*Math.sqrt(1-u*u));
+        }
+      }
+      return vol;
+    }
+    let lo=-160,hi=160;
+    for(let i=0;i<20;i++) {
+      const mid=(lo+hi)/2;
+      if(below(mid)<bulk) lo=mid; else hi=mid;
+    }
+    const level=(lo+hi)/2;
+    const j=Math.max(1,lengths.findIndex(l=>l>=front));
+    const f=(front-lengths[j-1])/(lengths[j]-lengths[j-1]);
+    const head=level-(height(path[j-1])*(1-f)+height(path[j])*f);
+    // A dry intake breaks the column. Residual liquid is assigned back to
+    // the reservoir; individual droplets and air slugs are not resolved.
+    if(level<=height(path[0])) { bulk+=front*area; front=0; }
+    else {
+      const speed=.50*Math.sign(head)*Math.sqrt(2*9810*Math.abs(head));
+      const next=Math.max(0,front+Math.min(bulk/area,speed*dt));
+      bulk-=(next-front)*area;
+      lost+=Math.max(0,next-end)*area;
+      front=Math.min(end,next);
+    }
+    return {level,front,length:end,lost:lost/1000,bulk:bulk/1000,tube:front*area/1000};
+  }
+  return {step,path};
+}

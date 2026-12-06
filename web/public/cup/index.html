@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Folded tube · Sesame flow bench</title>
+<style>
+*{box-sizing:border-box}body{max-width:850px;margin:auto;padding:22px;font:17px/1.5 system-ui;color:#253e3d;background:#fbf8f1}h1{font-size:clamp(30px,6vw,49px);line-height:1.05;margin:8px 0}small{letter-spacing:.1em}svg{display:block;background:#e8efea;border-radius:16px;width:100%;height:min(42vh,360px)}fieldset{border:0;padding:10px 0;display:flex;gap:14px;align-items:center;flex-wrap:wrap}button,select,input{font:inherit}button,select{border:1px solid #647e75;border-radius:7px;background:white;padding:7px}output{display:block;font:600 18px/1.6 system-ui}a{color:#275e58}img{max-width:100%;height:180px;object-fit:contain}summary{cursor:pointer}
+</style>
+<small>SESAME / SIM2REAL</small><h1>Can the fold stop a spill?</h1>
+<p>Tip the cup toward the mouthpiece. The blue line shows how far liquid travels through the folded tube.</p>
+<svg viewBox="-95 -90 190 180" role="img" aria-label="Rotating cup section with horizontal liquid surface and tube filling">
+<defs><clipPath id="interior"><path id="cavity"/></clipPath></defs>
+<g id="cup"><path id="shell" fill="#fdfaf3" stroke="#394f4a"/>
+<g clip-path="url(#interior)"><path id="water" fill="#a86739" opacity=".78"/></g>
+<path id="tube" fill="none" stroke="#f9ebcf" stroke-linejoin="round"/><path id="wet" fill="none" stroke="#187da0"/>
+<path id="lid" fill="none" stroke="#354d48" stroke-width="2"/></g></svg>
+<output id="stats" aria-live="off"></output>
+<fieldset><label>Motion <select id="mode"><option value="90">Side, mouth down</option><option value="-90">Side, mouth up</option><option value="180">Inverted</option><option value="0">Upright</option><option value="robot">Sesame stand startup</option></select></label>
+<label>Fill <select id="fill"><option>100</option><option selected>200</option><option>300</option></select> mL</label>
+<label><input type="checkbox" id="primed"> Tube already full</label><button id="replay">Replay</button></fieldset>
+<p id="state"></p>
+<details><summary>3D assembly and assumptions</summary>
+<img src="assembly.png" alt="CAD assembly of the cup, lid and projecting mouthpiece"><p><a href="folded-cup.step" download>Download the three-part STEP model</a></p>
+<p>The sketch has no scale. This interpretation uses a 95 mm tapered cup and a 4.8 mm tube bore. The 4-second side tests begin at the selected angle, with a level free surface. The Sesame case replays pitch from the unloaded MuJoCo torso starting in its stand command; it excludes payload feedback and acceleration.</p>
+<p>The model integrates the wetted area of 120 horizontal discs and advances a liquid front using gravity head and an assumed effective discharge coefficient of 0.50. It assumes atmospheric headspace, an intact lid seal and negligible tube displacement. It omits slosh, capillarity, suction, air locks and leakage through a vent or seam. A dry intake returns residual tube liquid to the reservoir. Spilled volume counts only liquid crossing the mouthpiece.</p>
+<p>Bench comparison: weigh the catch tray before and after the same four-second hold with room-temperature water. Record fill, angle and whether the tube was primed.</p></details>
+<script type="module">
+import {experiment} from './flow.mjs';
+const $=s=>document.getElementById(s);
+const [d,motion]=await Promise.all(['cup','motion'].map(async name=>(await fetch(`./${name}.json`)).json()));
+const {height:h,wall:w,baseRadius:b,rimRadius:r}=d;
+function section(base,rim,floor){return `M${-base},${-floor} L${base},${-floor} ${rim},${-h} ${-rim},${-h}Z`;}
+$('shell').setAttribute('d',section(b,r,0));
+$('cavity').setAttribute('d',section(b-w+(r-b)*w/h,r-w,w));
+$('lid').setAttribute('d',`M${-r},${-h}H${r}`);
+let raf;
+function start(){
+  cancelAnimationFrame(raf);
+  const sim=experiment(d,+$('fill').value,$('primed').checked);
+  const line=sim.path.map(([x,z],i)=>`${i?'L':'M'}${x},${-z}`).join(' ');
+  for(const [id,radius] of [['tube',d.tubeRadius],['wet',d.boreRadius]]){
+    $(id).setAttribute('d',line);$(id).setAttribute('stroke-width',2*radius);
+  }
+  const begin=performance.now(),dt=motion.dt,mode=$('mode').value;
+  let i=0,result,angle;
+  function frame(now){
+    const count=Math.min(motion.pitch.length,1+Math.floor((now-begin)/1000/dt));
+    while(i<count){
+      angle=mode==='robot'?motion.pitch[i]:Number(mode);
+      result=sim.step(angle,dt);i++;
+    }
+    if(result){
+      $('cup').setAttribute('transform',`rotate(${angle}) translate(0 ${h/2})`);
+      $('water').setAttribute('transform',`rotate(${-angle})`);
+      $('water').setAttribute('d',`M-200,${-result.level}h400v400h-400Z`);
+      $('wet').setAttribute('stroke-dasharray',`${result.front} 1000`);
+      $('stats').textContent=`${result.lost.toFixed(2)} mL spilled · ${(i*dt).toFixed(1)} s · ${angle.toFixed(1)}°`;
+      $('state').textContent=`Reservoir: ${result.bulk.toFixed(2)} mL　 Tube: ${result.tube.toFixed(2)} mL`;
+    }
+    if(i<motion.pitch.length) raf=requestAnimationFrame(frame);
+  }
+  raf=requestAnimationFrame(frame);
+}
+for(const id of ['mode','fill','primed']) $(id).onchange=start;
+$('replay').onclick=start;start();
+</script></html>
