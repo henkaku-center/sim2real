@@ -64,8 +64,8 @@ export function experiment(d, fillML, primed) {
     const head=level-(height(path[j-1])*(1-f)+height(path[j])*f);
     // A dry intake breaks the column. Residual liquid is assigned back to
     // the reservoir; individual droplets and air slugs are not resolved.
-    if(level<=height(path[0])) { bulk+=front*area; front=0; }
-    else {
+    if(dt>0 && level<=height(path[0])) { bulk+=front*area; front=0; }
+    else if(dt>0) {
       const speed=.50*Math.sign(head)*Math.sqrt(2*9810*Math.abs(head));
       const next=Math.max(0,front+Math.min(bulk/area,speed*dt));
       bulk-=(next-front)*area;
