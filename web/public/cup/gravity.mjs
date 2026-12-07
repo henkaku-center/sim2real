@@ -13,7 +13,8 @@ export function worldUp(device,screenDegrees,yaw){
 
 export function phoneGravity(canvas){
   const Motion=window.DeviceMotionEvent;
-  let device=null,previousTime;
+  const Orientation=window.DeviceOrientationEvent;
+  let device=null,previousTime,lastMotion=-Infinity;
   // Apple's Core Motion reports gravitational acceleration; the W3C
   // accelerometer convention on Android reports the opposite (proper force).
   const apple=/iPad|iPhone|iPod/.test(navigator.userAgent)||
@@ -27,17 +28,66 @@ export function phoneGravity(canvas){
     const v=axes.map(axis=>(apple?-1:1)*(total[axis]-(fused?linear[axis]:0)));
     const length=Math.hypot(...v);
     if(length<2 || length>18)return;
-    const blend=device?1-Math.exp(-Math.max(1,event.timeStamp-previousTime)/75):1;
-    previousTime=event.timeStamp;
+    lastMotion=performance.now();
+    accept(v,length,lastMotion,'motion');
+  }
+  function accept(v,length,time,source){
+    const blend=device?1-Math.exp(-Math.max(1,time-previousTime)/75):1;
+    previousTime=time;
     const filtered=v.map((n,i)=>(device?.[i]??0)*(1-blend)+blend*n/length);
     const norm=Math.hypot(...filtered);
-    if(norm>.001)device=filtered.map(n=>n/norm);
+    if(norm>.001){
+      device=filtered.map(n=>n/norm);
+      if(canvas.dataset.sensor!==source)canvas.dataset.sensor=source;
+    }
   }
-  const listen=()=>window.addEventListener('devicemotion',sample);
-  if(typeof Motion?.requestPermission==='function'){
-    canvas.addEventListener('click',async()=>{
-      try{if(await Motion.requestPermission()==='granted')listen();}catch{/* Touch still works. */}
-    },{once:true});
-  }else if(Motion)listen();
+  function orientation(e){
+    const now=performance.now();
+    if(now-lastMotion<500 || !Number.isFinite(e.beta) || !Number.isFinite(e.gamma))return;
+    const b=e.beta*Math.PI/180,g=e.gamma*Math.PI/180;
+    accept([-Math.cos(b)*Math.sin(g),Math.sin(b),Math.cos(b)*Math.cos(g)],1,now,'orientation');
+  }
+  function listen(){
+    window.removeEventListener('devicemotion',sample);
+    window.removeEventListener('deviceorientation',orientation);
+    window.addEventListener('devicemotion',sample);
+    window.addEventListener('deviceorientation',orientation);
+  }
+  const gated=[Motion,Orientation].filter(api=>typeof api?.requestPermission==='function');
+  let accelerometer;
+  function startAccelerometer(){
+    if(accelerometer || typeof window.Accelerometer!=='function')return;
+    try{
+      accelerometer=new window.Accelerometer({frequency:30});
+      accelerometer.onreading=()=>{
+        const v=[accelerometer.x,accelerometer.y,accelerometer.z];
+        if(!v.every(Number.isFinite) || performance.now()-lastMotion<500)return;
+        const length=Math.hypot(...v);
+        if(length>2 && length<18)accept(v,length,performance.now(),'accelerometer');
+      };
+      accelerometer.onerror=()=>{accelerometer=null;};
+      accelerometer.start();
+    }catch{accelerometer=null;}
+  }
+  if(!gated.length){listen();startAccelerometer();}
+  let pending=false,granted=false,attemptTime=-Infinity;
+  function enable(){
+    const now=performance.now();
+    if(!gated.length || pending || granted || device || now-attemptTime<250)return;
+    attemptTime=now;
+    pending=true;
+    // Both calls must start inside the gesture, before either promise settles.
+    Promise.allSettled(gated.map(async api=>api.requestPermission())).then(results=>{
+      granted=results.some(r=>r.status==='fulfilled' && r.value==='granted');
+      if(granted){listen();startAccelerometer();}
+      pending=false;
+      if(!device)canvas.dataset.sensor=granted?'waiting':'permission-unavailable';
+    });
+  }
+  canvas.dataset.sensor=gated.length?'tap-to-enable':'waiting';
+  // On a touch device a drag can end without ever generating a click.
+  canvas.addEventListener('touchend',enable,{passive:true});
+  canvas.addEventListener('pointerup',enable);
+  canvas.addEventListener('click',enable);
   return yaw=>worldUp(device,screen.orientation?.angle??window.orientation??0,yaw);
 }

@@ -14,11 +14,10 @@ canvas:focus:not(:focus-visible){outline:none}
 <script type="module">
 import {experiment} from './flow.mjs';
 import {cupView} from './view.mjs';
-import {phoneGravity} from './gravity.mjs';
-const design=await (await fetch('./cup.json')).json();
-
+import {phoneGravity} from './gravity.mjs?v=2';
 const canvas=document.querySelector('canvas');
 const gravity=phoneGravity(canvas);
+const design=await (await fetch('./cup.json')).json();
 let angle=0,target=0,orbit=-.22,drag=null;
 const sim=experiment(design,200,false),draw=cupView(canvas,design,sim.path);
 let result=sim.step(angle,0),drops=[],carry=0,last;
