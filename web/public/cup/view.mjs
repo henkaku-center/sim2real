@@ -1,9 +1,9 @@
 // Orthographic 3D renderer. Rotate the cup in world space first; orbit the
 // observer afterwards so inspection cannot change gravity or the solver.
+import {viewPitch as pitch} from './gravity.mjs';
 export function cupView(canvas, d, path) {
   const ctx = canvas.getContext('2d');
   const tau = 2 * Math.PI, facets = 48;
-  const pitch=.23;
   const ring = (radius,z) => Array.from({length:facets},(_,i) =>
     [radius*Math.cos(tau*i/facets), radius*Math.sin(tau*i/facets), z]);
   const base = ring(d.baseRadius,0), rim = ring(d.rimRadius,d.height);
@@ -34,8 +34,8 @@ export function cupView(canvas, d, path) {
     const scale=Math.min(w/146,h/150), theta=degrees*Math.PI/180;
     const s=Math.sin(theta), c=Math.cos(theta), cy=Math.cos(yaw), sy=Math.sin(yaw);
     const cp=Math.cos(pitch), sp=Math.sin(pitch), faces=[];
-    const liquidCos=Math.cos(result.surfaceAngle), liquidSin=Math.sin(result.surfaceAngle);
-    const height=([x,y,z])=>liquidCos*z-liquidSin*x;
+    const [nx,ny,nz]=result.normal;
+    const height=([x,y,z])=>nx*x+ny*y+nz*z;
     function world(wx,y,wz) {
       const depth=wx*sy+y*cy;
       return [w*.5+scale*(wx*cy-y*sy),h*.53-scale*(wz*cp-depth*sp),depth*cp+wz*sp];
@@ -68,12 +68,14 @@ export function cupView(canvas, d, path) {
       liquid([inner[i],inner[j],brim[j],brim[i]]);
       polygon([base[i],base[j],rim[j],rim[i]],'rgba(160,187,173,.085)');
     }
-    // Looking along the surface normal, its in-plane axes are y and (c,0,s).
     if (intersections.length) {
-      const u=p=>p[0]*liquidCos+p[2]*liquidSin;
+      const horizontal=Math.hypot(nx,ny);
+      const ax=horizontal?nx/horizontal:1,ay=horizontal?ny/horizontal:0;
+      const u=([x,y,z])=>(ax*x+ay*y)*nz-z*horizontal;
+      const v=([x,y])=>ay*x-ax*y;
       const midU=intersections.reduce((a,p)=>a+u(p),0)/intersections.length;
-      const midY=intersections.reduce((a,p)=>a+p[1],0)/intersections.length;
-      const phase=p=>Math.atan2(p[1]-midY,u(p)-midU);
+      const midY=intersections.reduce((a,p)=>a+v(p),0)/intersections.length;
+      const phase=p=>Math.atan2(v(p)-midY,u(p)-midU);
       intersections.sort((a,b)=>phase(a)-phase(b));
       polygon(intersections,'rgba(199,110,45,.49)','rgba(128,67,26,.6)');
     }
@@ -111,7 +113,7 @@ export function cupView(canvas, d, path) {
     }
     ctx.fillStyle='#168884';
     for(const drop of drops) {
-      const [x,y]=world(drop.x,0,drop.z);
+      const [x,y]=world(drop.x,drop.y,drop.z);
       ctx.beginPath();ctx.arc(x,y,scale*drop.radius,0,tau);ctx.fill();
     }
   };

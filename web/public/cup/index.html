@@ -14,9 +14,11 @@ canvas:focus:not(:focus-visible){outline:none}
 <script type="module">
 import {experiment} from './flow.mjs';
 import {cupView} from './view.mjs';
+import {phoneGravity} from './gravity.mjs';
 const design=await (await fetch('./cup.json')).json();
 
 const canvas=document.querySelector('canvas');
+const gravity=phoneGravity(canvas);
 let angle=0,target=0,orbit=-.22,drag=null;
 const sim=experiment(design,200,false),draw=cupView(canvas,design,sim.path);
 let result=sim.step(angle,0),drops=[],carry=0,last;
@@ -46,18 +48,22 @@ function step(){
   const before=angle;
   angle+=(target-angle)*(1-Math.exp(-32*dt));
   const previous=result.lost;
-  result=sim.step(angle,dt);
+  const up=gravity(orbit);
+  result=sim.step(angle,dt,up);
   for(const p of drops){
-    p.x+=p.vx*dt;p.z+=p.vz*dt-4905*dt*dt;p.vz-=9810*dt;
+    p.x+=p.vx*dt-4905*up[0]*dt*dt;p.vx-=9810*up[0]*dt;
+    p.y+=p.vy*dt-4905*up[1]*dt*dt;p.vy-=9810*up[1]*dt;
+    p.z+=p.vz*dt-4905*up[2]*dt*dt;p.vz-=9810*up[2]*dt;
+    p.age+=dt;
   }
-  drops=drops.filter(p=>p.z> -400);
+  drops=drops.filter(p=>p.age<1);
   const volume=(result.lost-previous)*1000;
   if(volume>0){
     const [x,zTip]=sim.path.at(-1),z=zTip-design.height/2,a=angle*Math.PI/180;
     const s=Math.sin(a),c=Math.cos(a),wx=x*c+z*s,wz=z*c-x*s;
     const speed=volume/(dt*Math.PI*design.boreRadius**2);
     const rotation=(angle-before)*Math.PI/(180*dt);
-    drops.push({x:wx,z:wz,vx:s*speed+rotation*wz,vz:c*speed-rotation*wx,
+    drops.push({x:wx,y:0,z:wz,vy:0,age:0,vx:s*speed+rotation*wz,vz:c*speed-rotation*wx,
       radius:Math.cbrt(3*volume/(4*Math.PI))});
   }
 }

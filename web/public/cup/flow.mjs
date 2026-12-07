@@ -34,7 +34,7 @@ export function experiment(d, fillML, primed) {
   const end=lengths.at(-1);
   let front=primed?end:0, bulk=fillML*1000-area*front, lost=0;
   const radius=(d.baseRadius+d.rimRadius)/2-d.wall, k=1.841/radius;
-  let surfaceAngle, angularVelocity=0;
+  let surfaceAngle, angularVelocity=0,sideAngle=0,sideVelocity=0;
   // Fundamental circular-cylinder mode (NASA SP-106); equivalent radius
   // and damping are estimates for the taper, not calibrated coefficients.
   function kick(impulse=5) {
@@ -45,21 +45,29 @@ export function experiment(d, fillML, primed) {
     const z=d.wall+(i+.5)*dz;
     return [z,d.baseRadius+(d.rimRadius-d.baseRadius)*z/d.height-d.wall];
   });
-  function step(degrees,dt) {
-    const angle=degrees*Math.PI/180;
+  function step(degrees,dt,worldUp=[0,0,1]) {
+    const tilt=degrees*Math.PI/180,st=Math.sin(tilt),ct=Math.cos(tilt);
+    const [wx,wy,wz]=worldUp;
+    const nx=wx*ct-wz*st,nz=wx*st+wz*ct;
+    const angle=Math.hypot(nx,nz)>1e-8?Math.atan2(-nx,nz):(surfaceAngle??0);
     surfaceAngle??=angle;
     const error=Math.atan2(Math.sin(angle-surfaceAngle),Math.cos(angle-surfaceAngle));
     const depth=bulk/(Math.PI*radius**2);
     const omega=Math.sqrt(9810*k*Math.tanh(k*depth));
     angularVelocity+=(omega*omega*error-2*.13*omega*angularVelocity)*dt;
     surfaceAngle+=angularVelocity*dt;
-    const s=Math.sin(surfaceAngle), c=Math.cos(surfaceAngle);
-    const height=([x,z])=>z*c-x*s;
-    const gravityHeight=([x,z])=>z*Math.cos(angle)-x*Math.sin(angle);
+    const sideTarget=Math.atan2(wy,Math.hypot(nx,nz));
+    sideVelocity+=(omega*omega*(sideTarget-sideAngle)-2*.13*omega*sideVelocity)*dt;
+    sideAngle+=sideVelocity*dt;
+    const flat=Math.cos(sideAngle);
+    const normal=[-Math.sin(surfaceAngle)*flat,Math.sin(sideAngle),Math.cos(surfaceAngle)*flat];
+    const radial=Math.hypot(normal[0],normal[1]);
+    const height=([x,z])=>x*normal[0]+z*normal[2];
+    const gravityHeight=([x,z])=>x*nx+z*nz;
     function below(level) {
       let vol=0;
       for (const [z,r] of rings) {
-        const span=Math.abs(s)*r, h=level-z*c;
+        const span=radial*r, h=level-z*normal[2];
         if (h>=span) vol+=Math.PI*r*r*dz;
         else if (h> -span) {
           const u=h/span;
@@ -89,7 +97,7 @@ export function experiment(d, fillML, primed) {
       lost+=Math.max(0,next-end)*area;
       front=Math.min(end,next);
     }
-    return {level,surfaceAngle,front,length:end,lost:lost/1000,bulk:bulk/1000,tube:front*area/1000};
+    return {level,surfaceAngle,normal,front,length:end,lost:lost/1000,bulk:bulk/1000,tube:front*area/1000};
   }
   return {step,path,kick};
 }

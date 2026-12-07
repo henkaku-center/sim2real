@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {experiment} from '../web/public/cup/flow.mjs';
+import {worldUp,viewPitch} from '../web/public/cup/gravity.mjs';
 
 const design = JSON.parse(readFileSync(new URL('../web/public/cup/cup.json', import.meta.url)));
 function hold(degrees, primed, dt = .002) {
@@ -26,6 +27,20 @@ test('upright equilibrates without discharge from either initial condition', () 
     const result = hold(0, primed);
     assert.equal(result.lost, 0);
     assert.ok(Math.abs(result.level - 62) < 1);
+  }
+});
+
+test('three-axis phone gravity survives display rotation and camera orbit',()=>{
+  const yaw=.7;
+  const portrait=worldUp([0,1,0],0,yaw),landscape=worldUp([1,0,0],90,yaw);
+  portrait.forEach((x,i)=>assert.ok(Math.abs(x-landscape[i])<1e-10));
+  assert.ok(Math.abs(portrait[2]-Math.cos(viewPitch))<1e-10);
+  for(const up of [portrait,worldUp([0,0,1],0,yaw),worldUp([1,0,0],0,yaw)]){
+    const sim=experiment(design,200,false);
+    let state;
+    for(let i=0;i<2000;i++)state=sim.step(0,.002,up);
+    up.forEach((x,i)=>assert.ok(Math.abs(x-state.normal[i])<.001));
+    assert.ok(Math.abs(state.lost+state.bulk+state.tube-200)<1e-7);
   }
 });
 
