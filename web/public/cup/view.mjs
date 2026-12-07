@@ -3,23 +3,7 @@
 export function cupView(canvas, d, path) {
   const ctx = canvas.getContext('2d');
   const tau = 2 * Math.PI, facets = 48;
-  let yaw = -.24, pitch = .23, drag;
-  function orbit(dx, dy) {
-    yaw += dx * .012;
-    pitch = Math.max(-1.45, Math.min(1.45, pitch + dy * .01));
-  }
-  canvas.onpointerdown = e => {
-    drag = [e.clientX,e.clientY]; canvas.setPointerCapture(e.pointerId);
-  };
-  canvas.onpointermove = e => {
-    if (!drag) return;
-    orbit(e.clientX-drag[0], e.clientY-drag[1]); drag = [e.clientX,e.clientY];
-  };
-  canvas.onpointerup = canvas.onpointercancel = () => { drag = null; };
-  canvas.onkeydown = e => {
-    const delta = {ArrowLeft:[-8,0],ArrowRight:[8,0],ArrowUp:[0,8],ArrowDown:[0,-8]}[e.key];
-    if (delta) { e.preventDefault(); orbit(...delta); }
-  };
+  const pitch=.23;
   const ring = (radius,z) => Array.from({length:facets},(_,i) =>
     [radius*Math.cos(tau*i/facets), radius*Math.sin(tau*i/facets), z]);
   const base = ring(d.baseRadius,0), rim = ring(d.rimRadius,d.height);
@@ -41,13 +25,13 @@ export function cupView(canvas, d, path) {
     stations.push({at:lengths[i],hoop});
   }
 
-  return function draw(degrees,result,drops) {
+  return function draw(degrees,result,drops,yaw) {
     const w=canvas.clientWidth, h=canvas.clientHeight, dpi=Math.min(devicePixelRatio,2);
     if (canvas.width!==Math.round(w*dpi) || canvas.height!==Math.round(h*dpi)) {
       canvas.width=Math.round(w*dpi); canvas.height=Math.round(h*dpi);
     }
     ctx.setTransform(dpi,0,0,dpi,0,0);ctx.clearRect(0,0,w,h);
-    const scale=Math.min(w/158,h/154), theta=degrees*Math.PI/180;
+    const scale=Math.min(w/146,h/150), theta=degrees*Math.PI/180;
     const s=Math.sin(theta), c=Math.cos(theta), cy=Math.cos(yaw), sy=Math.sin(yaw);
     const cp=Math.cos(pitch), sp=Math.sin(pitch), faces=[];
     const liquidCos=Math.cos(result.surfaceAngle), liquidSin=Math.sin(result.surfaceAngle);

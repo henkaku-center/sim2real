@@ -37,7 +37,9 @@ export function experiment(d, fillML, primed) {
   let surfaceAngle, angularVelocity=0;
   // Fundamental circular-cylinder mode (NASA SP-106); equivalent radius
   // and damping are estimates for the taper, not calibrated coefficients.
-  function kick() { angularVelocity+=5; }
+  function kick(impulse=5) {
+    angularVelocity=Math.max(-16,Math.min(16,angularVelocity+impulse));
+  }
   const dz=(d.height-d.wall)/120;
   const rings=Array.from({length:120},(_,i)=>{
     const z=d.wall+(i+.5)*dz;
