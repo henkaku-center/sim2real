@@ -18,12 +18,12 @@ button[aria-pressed=true]{background:#215447;color:white;border-color:#215447}.r
 .actions{justify-content:flex-start;flex-wrap:wrap;margin-top:9px}.actions button,.actions select{font-size:.83rem}
 details{margin-top:16px;color:#3f554c;font-size:.89rem}summary{cursor:pointer;font-weight:600}a{color:#18594f}p{max-width:66ch}
 </style>
-<main><header><b>Sesame / Sim2real</b><span>Flow study 01</span></header>
+<main><header><b>Sesame / Sim2real</b><span>Live slosh bench</span></header>
 <h1>Will the fold stop the spill?</h1>
 <section class="scene">
 <canvas id="view" tabindex="0" aria-label="Transparent 3D cup, lid, folded tube and liquid. Drag or use arrow keys to orbit."></canvas>
 <div class="hud">Out of the mouthpiece<strong><span id="lost">0.0</span> mL</strong></div><span class="clock" id="clock"></span>
-<div class="legend"><span>Drag to orbit · tilt below</span><span class="key">Teal = liquid in tube</span></div>
+<div class="legend"><span>Drag to orbit · slide to tip</span><span class="key">Teal = tube flow</span></div>
 </section>
 <p class="status" id="status" role="status">Loading experiment…</p>
 <section class="controls" aria-label="Experiment controls">
@@ -31,14 +31,14 @@ details{margin-top:16px;color:#3f554c;font-size:.89rem}summary{cursor:pointer;fo
 <input id="tilt" type="range" min="-180" max="180" step="1" value="90">
 <div class="row"><span class="label">Start with tube</span><div class="choices" role="group" aria-label="Tube at start">
 <button id="dry" aria-pressed="true">Empty</button><button id="full" aria-pressed="false">Already full</button></div></div>
-<div class="actions"><button id="pause">Pause</button><button id="reset">Restart</button>
+<div class="actions"><button id="kick">Nudge liquid</button><button id="rock" aria-pressed="true">Rock cup</button><button id="pause">Pause</button><button id="reset">Restart</button>
 <select id="fill" aria-label="Starting fill"><option>100 mL</option><option selected>200 mL</option><option>300 mL</option></select>
 <button id="robot" aria-pressed="false">Sesame pitch</button></div>
 </section>
 <details><summary>What the model measures</summary>
 <p><b>Simulated inventory:</b> <span id="balance"></span>. The starting fill includes liquid in the tube. Switching the tube condition restarts the clock at the same fill and manual tilt; orbiting only moves the camera.</p>
 <p>The cup, lid and tube use the dimensions of the <a href="folded-cup.step" download>three-part CAD assembly</a>. The sketch has no scale; the cup height is assumed to be 95 mm and the tube bore 4.8 mm.</p>
-<p>Gravity sets a level free surface. A single liquid front moves through the tube under pressure head, with assumed discharge coefficient 0.50. Headspace is vented and the lid seal is ideal. Slosh, suction, capillarity and trapped air are omitted; if the intake dries out the model returns the tube contents to the reservoir. The stream marks outlet flow; its shape is illustrative.</p>
+<p>Every 2 ms a damped slosh mode advances the free surface. The frequency uses the first circular-tank mode with an equivalent radius and liquid depth; damping is assumed. The moving surface changes the pressure at the tube intake. Each drop represents volume that actually passed the outlet in that step and follows gravity. This reduced model cannot resolve breaking waves, air locks or splashes through the seal. The headspace is vented, the outlet coefficient is assumed to be 0.50, and a dry intake returns tube liquid to the reservoir.</p>
 <p>Sesame pitch replays four seconds of unloaded MuJoCo torso motion from the stand command. It does not model a mounted payload. For a physical check, compare catch-tray mass after the same four-second hold with room-temperature water, first with the tube empty and then full.</p>
 </details></main>
 <script type="module">
@@ -51,21 +51,31 @@ async function setup(){
   }));
   const draw=cupView($('view'),d,experiment(d,200,false).path);
   let primed=false,robot=false,paused=false,sim,result,steps,tilt,last,carry,flow;
-  let manualTilt=90;
+  let manualTilt=90,rocking=!matchMedia('(prefers-reduced-motion: reduce)').matches,drops=[];
+  const rockAngle=t=>45*(1-Math.cos(t*2.5));
+  function modes(){
+    $('rock').setAttribute('aria-pressed',rocking);$('robot').setAttribute('aria-pressed',robot);
+  }
   function pause(on){paused=on;$('pause').textContent=on?'Resume':'Pause';}
   function updateRun(){
     sim=experiment(d,parseInt($('fill').value),primed);steps=0;carry=0;flow=0;
-    tilt=robot?motion.pitch[0]:manualTilt;result=sim.step(tilt,0);
+    drops=[];tilt=robot?motion.pitch[0]:rocking?rockAngle(0):manualTilt;result=sim.step(tilt,0);
     last=performance.now();pause(false);
     $('full').setAttribute('aria-pressed',primed);$('dry').setAttribute('aria-pressed',!primed);
-    $('robot').setAttribute('aria-pressed',robot);
+    modes();
   }
   $('dry').onclick=()=>{primed=false;updateRun();};$('full').onclick=()=>{primed=true;updateRun();};
   $('reset').onclick=$('fill').onchange=updateRun;
-  $('robot').onclick=()=>{robot=!robot;updateRun();};
+  $('robot').onclick=()=>{robot=!robot;rocking=false;updateRun();};
+  $('rock').onclick=()=>{
+    manualTilt=tilt;rocking=!rocking;robot=false;modes();pause(false);
+  };
+  $('kick').onclick=()=>{
+    manualTilt=tilt;rocking=false;robot=false;modes();sim.kick();pause(false);
+  };
   $('pause').onclick=()=>{if(robot && steps>=motion.pitch.length)updateRun();else pause(!paused);};
   $('tilt').oninput=()=>{
-    manualTilt=Number($('tilt').value);tilt=manualTilt;robot=false;$('robot').setAttribute('aria-pressed',false);
+    manualTilt=Number($('tilt').value);tilt=manualTilt;robot=false;rocking=false;modes();
     result=sim.step(tilt,0);flow=0;
   };
   updateRun();
@@ -73,13 +83,27 @@ async function setup(){
     if(!paused)carry+=Math.min(.1,(now-last)/1000);
     last=now;
     while(!paused && carry>=motion.dt){
-      tilt=robot?motion.pitch[steps]:manualTilt;
+      const priorTilt=tilt;
+      tilt=robot?motion.pitch[steps]:rocking?rockAngle(steps*motion.dt):manualTilt;
       const previous=result.lost;
       result=sim.step(tilt,motion.dt);flow=(result.lost-previous)/motion.dt;
+      for(const drop of drops){
+        drop.x+=drop.vx*motion.dt;drop.z+=drop.vz*motion.dt-4905*motion.dt**2;
+        drop.vz-=9810*motion.dt;
+      }
+      drops=drops.filter(drop=>drop.z> -160);
+      if(flow>0){
+        const [x,tip]=sim.path.at(-1),z=tip-d.height/2,a=tilt*Math.PI/180;
+        const s=Math.sin(a),c=Math.cos(a),wx=x*c+z*s,wz=z*c-x*s;
+        const speed=flow*1000/(Math.PI*d.boreRadius**2);
+        const rotation=(tilt-priorTilt)*Math.PI/180/motion.dt;
+        drops.push({x:wx,z:wz,vx:s*speed+rotation*wz,vz:c*speed-rotation*wx,
+          radius:Math.cbrt(3*flow*1000*motion.dt/(4*Math.PI))});
+      }
       steps++;carry-=motion.dt;
       if(robot && steps>=motion.pitch.length)pause(true);
     }
-    draw(tilt,result,flow);
+    draw(tilt,result,drops);
     $('tilt').value=tilt;$('angle').textContent=`${tilt.toFixed(0)}°`;
     $('clock').textContent=`${(steps*motion.dt).toFixed(1)} s`;
     $('lost').textContent=result.lost.toFixed(1);

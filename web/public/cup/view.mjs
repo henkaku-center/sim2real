@@ -41,7 +41,7 @@ export function cupView(canvas, d, path) {
     stations.push({at:lengths[i],hoop});
   }
 
-  return function draw(degrees,result,stream) {
+  return function draw(degrees,result,drops) {
     const w=canvas.clientWidth, h=canvas.clientHeight, dpi=Math.min(devicePixelRatio,2);
     if (canvas.width!==Math.round(w*dpi) || canvas.height!==Math.round(h*dpi)) {
       canvas.width=Math.round(w*dpi); canvas.height=Math.round(h*dpi);
@@ -50,11 +50,15 @@ export function cupView(canvas, d, path) {
     const scale=Math.min(w/158,h/154), theta=degrees*Math.PI/180;
     const s=Math.sin(theta), c=Math.cos(theta), cy=Math.cos(yaw), sy=Math.sin(yaw);
     const cp=Math.cos(pitch), sp=Math.sin(pitch), faces=[];
-    const height=([x,y,z])=>c*z-s*x;
-    function project([x,y,z]) {
-      const centered=z-d.height/2, wx=x*c+centered*s, wz=centered*c-x*s;
+    const liquidCos=Math.cos(result.surfaceAngle), liquidSin=Math.sin(result.surfaceAngle);
+    const height=([x,y,z])=>liquidCos*z-liquidSin*x;
+    function world(wx,y,wz) {
       const depth=wx*sy+y*cy;
       return [w*.5+scale*(wx*cy-y*sy),h*.53-scale*(wz*cp-depth*sp),depth*cp+wz*sp];
+    }
+    function project([x,y,z]) {
+      const centered=z-d.height/2;
+      return world(x*c+centered*s,y,centered*c-x*s);
     }
     function polygon(vertices,color,outline) {
       if (vertices.length<3) return;
@@ -82,7 +86,7 @@ export function cupView(canvas, d, path) {
     }
     // Looking along the surface normal, its in-plane axes are y and (c,0,s).
     if (intersections.length) {
-      const u=p=>p[0]*c+p[2]*s;
+      const u=p=>p[0]*liquidCos+p[2]*liquidSin;
       const midU=intersections.reduce((a,p)=>a+u(p),0)/intersections.length;
       const midY=intersections.reduce((a,p)=>a+p[1],0)/intersections.length;
       const phase=p=>Math.atan2(p[1]-midY,u(p)-midU);
@@ -121,11 +125,10 @@ export function cupView(canvas, d, path) {
       ctx.closePath();ctx.fillStyle=f.color;ctx.fill();
       if(f.outline){ctx.strokeStyle=f.outline;ctx.lineWidth=.65;ctx.stroke();}
     }
-    if(stream>0) {
-      // Visual indicator at the exit; spill volume is integrated by flow.mjs.
-      const [x,z]=path.at(-1),[px,py]=project([x,0,z]);
-      ctx.strokeStyle='#168884';ctx.lineWidth=3*scale;ctx.beginPath();ctx.moveTo(px,py);
-      ctx.bezierCurveTo(px+s*7*scale,py-c*7*scale,px+s*12*scale,py+14*scale,px+s*12*scale,h+10);ctx.stroke();
+    ctx.fillStyle='#168884';
+    for(const drop of drops) {
+      const [x,y]=world(drop.x,0,drop.z);
+      ctx.beginPath();ctx.arc(x,y,scale*drop.radius,0,tau);ctx.fill();
     }
   };
 }

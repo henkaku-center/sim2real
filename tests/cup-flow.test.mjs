@@ -28,3 +28,20 @@ test('upright equilibrates without discharge from either initial condition', () 
     assert.ok(Math.abs(result.level - 62) < 1);
   }
 });
+
+test('a tilt step excites slosh that overshoots and settles at fixed cup angle', () => {
+  const sim=experiment(design,200,false);
+  sim.step(0,0);
+  const target=Math.PI/6;
+  let peak=0, state=sim.step(30,.002);
+  assert.ok(state.surfaceAngle < target/10);
+  for(let i=0;i<2000;i++) {
+    state=sim.step(30,.002);
+    peak=Math.max(peak,state.surfaceAngle);
+  }
+  assert.ok(peak>target+.1);
+  assert.ok(Math.abs(state.surfaceAngle-target)<.001);
+  sim.kick();
+  assert.ok(sim.step(30,.002).surfaceAngle>state.surfaceAngle+.005);
+  assert.ok(Math.abs(state.bulk+state.tube+state.lost-200)<1e-7);
+});

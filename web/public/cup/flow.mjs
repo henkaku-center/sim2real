@@ -1,4 +1,4 @@
-// Quasi-static, vented reservoir and a single liquid column in a smooth tube.
+// Vented reservoir with one lateral slosh mode and a single tube column.
 // Lengths in mm, time in seconds, liquid inventories in mm³.
 export function centerline(d) {
   const points = [d.start];
@@ -33,14 +33,27 @@ export function experiment(d, fillML, primed) {
     lengths.push(lengths[i-1]+Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1]));
   const end=lengths.at(-1);
   let front=primed?end:0, bulk=fillML*1000-area*front, lost=0;
+  const radius=(d.baseRadius+d.rimRadius)/2-d.wall, k=1.841/radius;
+  let surfaceAngle, angularVelocity=0;
+  // Fundamental circular-cylinder mode (NASA SP-106); equivalent radius
+  // and damping are estimates for the taper, not calibrated coefficients.
+  function kick() { angularVelocity+=5; }
   const dz=(d.height-d.wall)/120;
   const rings=Array.from({length:120},(_,i)=>{
     const z=d.wall+(i+.5)*dz;
     return [z,d.baseRadius+(d.rimRadius-d.baseRadius)*z/d.height-d.wall];
   });
   function step(degrees,dt) {
-    const angle=degrees*Math.PI/180, s=Math.sin(angle), c=Math.cos(angle);
+    const angle=degrees*Math.PI/180;
+    surfaceAngle??=angle;
+    const error=Math.atan2(Math.sin(angle-surfaceAngle),Math.cos(angle-surfaceAngle));
+    const depth=bulk/(Math.PI*radius**2);
+    const omega=Math.sqrt(9810*k*Math.tanh(k*depth));
+    angularVelocity+=(omega*omega*error-2*.13*omega*angularVelocity)*dt;
+    surfaceAngle+=angularVelocity*dt;
+    const s=Math.sin(surfaceAngle), c=Math.cos(surfaceAngle);
     const height=([x,z])=>z*c-x*s;
+    const gravityHeight=([x,z])=>z*Math.cos(angle)-x*Math.sin(angle);
     function below(level) {
       let vol=0;
       for (const [z,r] of rings) {
@@ -61,7 +74,9 @@ export function experiment(d, fillML, primed) {
     const level=(lo+hi)/2;
     const j=Math.max(1,lengths.findIndex(l=>l>=front));
     const f=(front-lengths[j-1])/(lengths[j]-lengths[j-1]);
-    const head=level-(height(path[j-1])*(1-f)+height(path[j])*f);
+    const intakeDepth=level-height(path[0]);
+    const head=intakeDepth+gravityHeight(path[0])-
+      (gravityHeight(path[j-1])*(1-f)+gravityHeight(path[j])*f);
     // A dry intake breaks the column. Residual liquid is assigned back to
     // the reservoir; individual droplets and air slugs are not resolved.
     if(dt>0 && level<=height(path[0])) { bulk+=front*area; front=0; }
@@ -72,7 +87,7 @@ export function experiment(d, fillML, primed) {
       lost+=Math.max(0,next-end)*area;
       front=Math.min(end,next);
     }
-    return {level,front,length:end,lost:lost/1000,bulk:bulk/1000,tube:front*area/1000};
+    return {level,surfaceAngle,front,length:end,lost:lost/1000,bulk:bulk/1000,tube:front*area/1000};
   }
-  return {step,path};
+  return {step,path,kick};
 }
