@@ -1,5 +1,4 @@
-// Orthographic 3D renderer. Rotate the cup in world space first; orbit the
-// observer afterwards so inspection cannot change gravity or the solver.
+// Camera projection paired with worldUp() for screen-relative phone gravity.
 import {viewPitch as pitch} from './gravity.mjs';
 export function cupView(canvas, d, path) {
   const ctx = canvas.getContext('2d');

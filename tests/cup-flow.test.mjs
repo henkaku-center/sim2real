@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {experiment} from '../web/public/cup/flow.mjs';
-import {worldUp,viewPitch} from '../web/public/cup/gravity.mjs';
+import {phoneGravity,worldUp,viewPitch} from '../web/public/cup/gravity.mjs';
 
 const design = JSON.parse(readFileSync(new URL('../web/public/cup/cup.json', import.meta.url)));
 function hold(degrees, primed, dt = .002) {
@@ -42,6 +42,21 @@ test('three-axis phone gravity survives display rotation and camera orbit',()=>{
     up.forEach((x,i)=>assert.ok(Math.abs(x-state.normal[i])<.001));
     assert.ok(Math.abs(state.lost+state.bulk+state.tube-200)<1e-7);
   }
+});
+
+test('ungated orientation works while motion still needs a gesture', t=>{
+  const browser=new EventTarget();
+  let prompts=0;
+  browser.DeviceMotionEvent={requestPermission(){prompts++;}};
+  browser.DeviceOrientationEvent={};
+  globalThis.window=browser;
+  t.after(()=>{delete globalThis.window;});
+  const canvas=new EventTarget();
+  canvas.dataset={};
+  phoneGravity(canvas);
+  browser.dispatchEvent(Object.assign(new Event('deviceorientation'),{beta:35,gamma:5}));
+  assert.equal(canvas.dataset.sensor,'orientation');
+  assert.equal(prompts,0);
 });
 
 test('a tilt step excites slosh that overshoots and settles at fixed cup angle', () => {

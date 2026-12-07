@@ -47,13 +47,13 @@ export function phoneGravity(canvas){
     const b=e.beta*Math.PI/180,g=e.gamma*Math.PI/180;
     accept([-Math.cos(b)*Math.sin(g),Math.sin(b),Math.cos(b)*Math.cos(g)],1,now,'orientation');
   }
-  function listen(){
-    window.removeEventListener('devicemotion',sample);
-    window.removeEventListener('deviceorientation',orientation);
-    window.addEventListener('devicemotion',sample);
-    window.addEventListener('deviceorientation',orientation);
+  // An independently available source must not wait for the other API's gesture.
+  const gated=new Map();
+  for(const [api,name,handler] of [[Motion,'devicemotion',sample],[Orientation,'deviceorientation',orientation]]){
+    const listen=()=>window.addEventListener(name,handler);
+    if(typeof api?.requestPermission==='function')gated.set(api,listen);
+    else listen();
   }
-  const gated=[Motion,Orientation].filter(api=>typeof api?.requestPermission==='function');
   let accelerometer;
   function startAccelerometer(){
     if(accelerometer || typeof window.Accelerometer!=='function')return;
@@ -69,22 +69,23 @@ export function phoneGravity(canvas){
       accelerometer.start();
     }catch{accelerometer=null;}
   }
-  if(!gated.length){listen();startAccelerometer();}
-  let pending=false,granted=false,attemptTime=-Infinity;
-  function enable(){
+  if(!gated.size)startAccelerometer();
+  let pending=false,attemptTime=-Infinity;
+  async function enable(){
     const now=performance.now();
-    if(!gated.length || pending || granted || device || now-attemptTime<250)return;
+    if(!gated.size || pending || (device && Number.isFinite(attemptTime)) || now-attemptTime<250)return;
     attemptTime=now;
     pending=true;
     // Both calls must start inside the gesture, before either promise settles.
-    Promise.allSettled(gated.map(async api=>api.requestPermission())).then(results=>{
-      granted=results.some(r=>r.status==='fulfilled' && r.value==='granted');
-      if(granted){listen();startAccelerometer();}
-      pending=false;
-      if(!device)canvas.dataset.sensor=granted?'waiting':'permission-unavailable';
-    });
+    const previousCount=gated.size;
+    await Promise.allSettled(Array.from(gated,async ([api,listen])=>{
+      if(await api.requestPermission()!=='granted')return;
+      listen();gated.delete(api);startAccelerometer();
+    }));
+    pending=false;
+    if(!device)canvas.dataset.sensor=gated.size<previousCount?'waiting':'permission-unavailable';
   }
-  canvas.dataset.sensor=gated.length?'tap-to-enable':'waiting';
+  canvas.dataset.sensor=gated.size?'tap-to-enable':'waiting';
   // On a touch device a drag can end without ever generating a click.
   canvas.addEventListener('touchend',enable,{passive:true});
   canvas.addEventListener('pointerup',enable);

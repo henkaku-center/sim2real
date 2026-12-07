@@ -1,4 +1,4 @@
-// Vented reservoir with one lateral slosh mode and a single tube column.
+// Vented reservoir: dominant slosh tilts a plane; it does not resolve full waves.
 // Lengths in mm, time in seconds, liquid inventories in mm³.
 export function centerline(d) {
   const points = [d.start];

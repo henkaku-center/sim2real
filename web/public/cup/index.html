@@ -10,11 +10,11 @@ canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab;backgr
 canvas:active{cursor:grabbing}
 canvas:focus:not(:focus-visible){outline:none}
 </style>
-<canvas tabindex="0" aria-label="Liquid-filled cup. Drag or use the arrow keys to turn it."></canvas>
+<canvas tabindex="0" aria-label="Tilt your phone to move the liquid, or drag or use the arrow keys."></canvas>
 <script type="module">
 import {experiment} from './flow.mjs';
 import {cupView} from './view.mjs';
-import {phoneGravity} from './gravity.mjs?v=2';
+import {phoneGravity} from './gravity.mjs';
 const canvas=document.querySelector('canvas');
 const gravity=phoneGravity(canvas);
 const design=await (await fetch('./cup.json')).json();
