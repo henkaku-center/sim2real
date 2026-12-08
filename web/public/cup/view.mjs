@@ -110,8 +110,10 @@ export function cupView(canvas, d, path) {
           const lx=ey*fz-ez*fy,ly=ez*fx-ex*fz,lz=ex*fy-ey*fx;
           const inv=1/(Math.hypot(lx,ly,lz)||1);
           const glint=Math.abs((lx*.42+ly*.45+lz*.79)*inv)**12;
-          const color=`rgba(${Math.round(176+70*glint)},${Math.round(97+99*glint)},${Math.round(44+85*glint)},.82)`;
-          polygon([a,b,prev[j],p],color);
+          const color=`rgb(${Math.round(182+64*glint)},${Math.round(106+86*glint)},${Math.round(58+82*glint)})`;
+          // The meniscus is continuous. Seal antialiased seams between canvas
+          // patches so the sampling grid never reads as a wireframe.
+          polygon([a,b,prev[j],p],color,color);
         }
         prev=ring;
       }

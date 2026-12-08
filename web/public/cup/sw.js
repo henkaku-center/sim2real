@@ -1,6 +1,6 @@
 const scope=self.registration.scope;
 const prefix=`cup:${scope}:`;
-const version=prefix+'2';
+const version=prefix+'3';
 const files=['./','./cup.json','./gravity.mjs','./flow.mjs','./view.mjs','./waves.mjs',
   './cup.webmanifest','./icon-192.png','./icon-512.png'];
 const urls=new Set(files.map(file=>new URL(file,scope).href));
