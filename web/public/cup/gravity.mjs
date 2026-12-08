@@ -14,7 +14,7 @@ export function worldUp(device,screenDegrees,yaw){
 export function phoneGravity(canvas){
   const Motion=window.DeviceMotionEvent;
   const Orientation=window.DeviceOrientationEvent;
-  let device=null,previousTime,lastMotion=-Infinity;
+  let device=null,previousTime,lastMotion=-Infinity,lastAccelerometer=-Infinity;
   // Apple's Core Motion reports gravitational acceleration; the W3C
   // accelerometer convention on Android reports the opposite (proper force).
   const apple=/iPad|iPhone|iPod/.test(navigator.userAgent)||
@@ -43,7 +43,7 @@ export function phoneGravity(canvas){
   }
   function orientation(e){
     const now=performance.now();
-    if(now-lastMotion<500 || !Number.isFinite(e.beta) || !Number.isFinite(e.gamma))return;
+    if(now-Math.max(lastMotion,lastAccelerometer)<500 || !Number.isFinite(e.beta) || !Number.isFinite(e.gamma))return;
     const b=e.beta*Math.PI/180,g=e.gamma*Math.PI/180;
     accept([-Math.cos(b)*Math.sin(g),Math.sin(b),Math.cos(b)*Math.cos(g)],1,now,'orientation');
   }
@@ -63,7 +63,10 @@ export function phoneGravity(canvas){
         const v=[accelerometer.x,accelerometer.y,accelerometer.z];
         if(!v.every(Number.isFinite) || performance.now()-lastMotion<500)return;
         const length=Math.hypot(...v);
-        if(length>2 && length<18)accept(v,length,performance.now(),'accelerometer');
+        if(length>2 && length<18){
+          lastAccelerometer=performance.now();
+          accept(v,length,lastAccelerometer,'accelerometer');
+        }
       };
       accelerometer.onerror=()=>{accelerometer=null;};
       accelerometer.start();
@@ -73,7 +76,8 @@ export function phoneGravity(canvas){
   let pending=false,attemptTime=-Infinity;
   async function enable(){
     const now=performance.now();
-    if(!gated.size || pending || (device && Number.isFinite(attemptTime)) || now-attemptTime<250)return;
+    if(!gated.size){startAccelerometer();return;}
+    if(pending || (device && Number.isFinite(attemptTime)) || now-attemptTime<250)return;
     attemptTime=now;
     pending=true;
     // Both calls must start inside the gesture, before either promise settles.

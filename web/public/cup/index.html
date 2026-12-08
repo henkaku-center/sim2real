@@ -4,6 +4,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#eff1e9">
 <title>Cup</title>
+<link rel="manifest" href="./cup.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
 <style>
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#eff1e9}
 canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab;background:radial-gradient(ellipse at 50% 45%,#fdfbf2,#e6ebe1)}
@@ -73,4 +75,5 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 </script></html>
