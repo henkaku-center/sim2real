@@ -15,6 +15,7 @@ export function phoneGravity(canvas){
   const Motion=window.DeviceMotionEvent;
   const Orientation=window.DeviceOrientationEvent;
   let device=null,previousTime,lastMotion=-Infinity,lastAccelerometer=-Infinity;
+  let shove=null;
   // Apple's Core Motion reports gravitational acceleration; the W3C
   // accelerometer convention on Android reports the opposite (proper force).
   const apple=/iPad|iPhone|iPod/.test(navigator.userAgent)||
@@ -29,6 +30,9 @@ export function phoneGravity(canvas){
     const length=Math.hypot(...v);
     if(length<2 || length>18)return;
     lastMotion=performance.now();
+    // A lateral shove changes apparent gravity even at a fixed phone angle.
+    // Use measured linear acceleration only; never infer travel from tilt.
+    shove=fused?axes.map(axis=>Math.max(-1,Math.min(1,(apple?-1:1)*linear[axis]/9.80665))):null;
     accept(v,length,lastMotion,'motion');
   }
   function accept(v,length,time,source){
@@ -94,5 +98,12 @@ export function phoneGravity(canvas){
   canvas.addEventListener('touchend',enable,{passive:true});
   canvas.addEventListener('pointerup',enable);
   canvas.addEventListener('click',enable);
-  return yaw=>worldUp(device,screen.orientation?.angle??window.orientation??0,yaw);
+  return yaw=>{
+    let up=device;
+    if(shove && device){
+      const decay=Math.exp(-Math.max(0,performance.now()-lastMotion-30)/70);
+      up=device.map((g,i)=>g+decay*shove[i]);
+    }
+    return worldUp(up,screen.orientation?.angle??window.orientation??0,yaw);
+  };
 }

@@ -1,4 +1,5 @@
-// Vented reservoir: dominant slosh tilts a plane; it does not resolve full waves.
+import {surfaceWaves} from './waves.mjs';
+// Vented reservoir: bulk slosh plus a bounded, spatial surface-wave field.
 // Lengths in mm, time in seconds, liquid inventories in mm³.
 export function centerline(d) {
   const points = [d.start];
@@ -35,9 +36,11 @@ export function experiment(d, fillML, primed) {
   let front=primed?end:0, bulk=fillML*1000-area*front, lost=0;
   const radius=(d.baseRadius+d.rimRadius)/2-d.wall, k=1.841/radius;
   let surfaceAngle, angularVelocity=0,sideAngle=0,sideVelocity=0;
+  const waves=surfaceWaves(d);
   // Fundamental circular-cylinder mode (NASA SP-106); equivalent radius
   // and damping are estimates for the taper, not calibrated coefficients.
   function kick(impulse=5) {
+    waves.kick(impulse);
     angularVelocity=Math.max(-16,Math.min(16,angularVelocity+impulse));
   }
   const dz=(d.height-d.wall)/120;
@@ -45,6 +48,7 @@ export function experiment(d, fillML, primed) {
     const z=d.wall+(i+.5)*dz;
     return [z,d.baseRadius+(d.rimRadius-d.baseRadius)*z/d.height-d.wall];
   });
+  let level=0,levelNormalZ=NaN,levelVolume=NaN;
   function step(degrees,dt,worldUp=[0,0,1]) {
     const tilt=degrees*Math.PI/180,st=Math.sin(tilt),ct=Math.cos(tilt);
     const [wx,wy,wz]=worldUp;
@@ -76,20 +80,25 @@ export function experiment(d, fillML, primed) {
       }
       return vol;
     }
-    let lo=-160,hi=160;
-    for(let i=0;i<20;i++) {
-      const mid=(lo+hi)/2;
-      if(below(mid)<bulk) lo=mid; else hi=mid;
+    // A round cup is azimuthally symmetric. Reuse the inversion while the
+    // fill and inclination are unchanged to within the spatial discretization.
+    if(!(Math.abs(normal[2]-levelNormalZ)<1e-7 && Math.abs(bulk-levelVolume)<1)){
+      let lo=-160,hi=160;
+      for(let i=0;i<20;i++) {
+        const mid=(lo+hi)/2;
+        if(below(mid)<bulk) lo=mid; else hi=mid;
+      }
+      level=(lo+hi)/2;levelNormalZ=normal[2];levelVolume=bulk;
     }
-    const level=(lo+hi)/2;
     const j=Math.max(1,lengths.findIndex(l=>l>=front));
     const f=(front-lengths[j-1])/(lengths[j]-lengths[j-1]);
-    const intakeDepth=level-height(path[0]);
+    waves.update(dt,level,normal,surfaceAngle,[nx,wy,nz]);
+    const intakeDepth=level-height(path[0])+waves.at(path[0][0],0,path[0][1]);
     const head=intakeDepth+gravityHeight(path[0])-
       (gravityHeight(path[j-1])*(1-f)+gravityHeight(path[j])*f);
     // A dry intake breaks the column. Residual liquid is assigned back to
     // the reservoir; individual droplets and air slugs are not resolved.
-    if(dt>0 && level<=height(path[0])) { bulk+=front*area; front=0; }
+    if(dt>0 && intakeDepth<=0) { bulk+=front*area; front=0; }
     else if(dt>0) {
       const speed=.50*Math.sign(head)*Math.sqrt(2*9810*Math.abs(head));
       const next=Math.max(0,front+Math.min(bulk/area,speed*dt));
@@ -97,7 +106,7 @@ export function experiment(d, fillML, primed) {
       lost+=Math.max(0,next-end)*area;
       front=Math.min(end,next);
     }
-    return {level,surfaceAngle,normal,front,length:end,lost:lost/1000,bulk:bulk/1000,tube:front*area/1000};
+    return {level,surfaceAngle,normal,waves,front,length:end,lost:lost/1000,bulk:bulk/1000,tube:front*area/1000};
   }
   return {step,path,kick};
 }

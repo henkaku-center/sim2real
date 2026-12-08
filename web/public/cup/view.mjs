@@ -24,8 +24,12 @@ export function cupView(canvas, d, path) {
     stations.push({at:lengths[i],hoop});
   }
 
+  let renderMs=6,compact=false;
   return function draw(degrees,result,drops,yaw) {
-    const w=canvas.clientWidth, h=canvas.clientHeight, dpi=Math.min(devicePixelRatio,2);
+    const started=performance.now();
+    if(renderMs>10)compact=true;
+    else if(renderMs<4)compact=false;
+    const w=canvas.clientWidth, h=canvas.clientHeight, dpi=Math.min(devicePixelRatio,compact?1.25:2);
     if (canvas.width!==Math.round(w*dpi) || canvas.height!==Math.round(h*dpi)) {
       canvas.width=Math.round(w*dpi); canvas.height=Math.round(h*dpi);
     }
@@ -34,7 +38,7 @@ export function cupView(canvas, d, path) {
     const s=Math.sin(theta), c=Math.cos(theta), cy=Math.cos(yaw), sy=Math.sin(yaw);
     const cp=Math.cos(pitch), sp=Math.sin(pitch), faces=[];
     const [nx,ny,nz]=result.normal;
-    const height=([x,y,z])=>nx*x+ny*y+nz*z;
+    const height=([x,y,z])=>nx*x+ny*y+nz*z-result.waves.at(x,y,z);
     function world(wx,y,wz) {
       const depth=wx*sy+y*cy;
       return [w*.5+scale*(wx*cy-y*sy),h*.53-scale*(wz*cp-depth*sp),depth*cp+wz*sp];
@@ -56,7 +60,14 @@ export function cupView(canvas, d, path) {
         const da=height(a)-result.level,db=height(b)-result.level;
         if (da<=0) clipped.push(a);
         if ((da<0)!==(db<0)) {
-          const pt=mix(a,b,da/(da-db));clipped.push(pt);intersections.push(pt);
+          // Side edges can span the whole cup; interpolate the actual
+          // wave intersection rather than interpolating two distant samples.
+          let lo=0,hi=1;
+          for(let n=0;n<8;n++){
+            const t=(lo+hi)/2;
+            if((height(mix(a,b,t))<result.level)===(da<0))lo=t;else hi=t;
+          }
+          const pt=mix(a,b,(lo+hi)/2);clipped.push(pt);intersections.push(pt);
         }
       }
       polygon(clipped,'rgba(163,79,31,.29)');
@@ -76,7 +87,34 @@ export function cupView(canvas, d, path) {
       const midY=intersections.reduce((a,p)=>a+v(p),0)/intersections.length;
       const phase=p=>Math.atan2(v(p)-midY,u(p)-midU);
       intersections.sort((a,b)=>phase(a)-phase(b));
-      polygon(intersections,'rgba(199,110,45,.49)','rgba(128,67,26,.6)');
+      // Duplicate vertices occur at shared walls. Build a continuous warped
+      // disc with shared vertices and light it from the local wave slope.
+      const contour=intersections.filter((p,i)=>!i||Math.hypot(...p.map((e,j)=>e-intersections[i-1][j]))>.4);
+      const edge=compact && contour.length>24?contour.filter((_,i)=>i%2===0):contour;
+      const middle=[0,0,0];
+      for(const p of edge)for(let j=0;j<3;j++)middle[j]+=p[j]/edge.length;
+      function point(p,t){
+        const q=mix(middle,p,t);
+        const delta=result.level-height(q);
+        return [q[0]+nx*delta,q[1]+ny*delta,q[2]+nz*delta];
+      }
+      const center=point(middle,0);
+      let prev=edge.map(()=>center);
+      const bands=compact?4:7;
+      for(let band=1;band<=bands;band++){
+        const ring=edge.map(p=>point(p,band/bands));
+        for(let i=0;i<edge.length;i++){
+          const j=(i+1)%edge.length,a=ring[i],b=ring[j],p=prev[i];
+          const ex=b[0]-a[0],ey=b[1]-a[1],ez=b[2]-a[2];
+          const fx=p[0]-a[0],fy=p[1]-a[1],fz=p[2]-a[2];
+          const lx=ey*fz-ez*fy,ly=ez*fx-ex*fz,lz=ex*fy-ey*fx;
+          const inv=1/(Math.hypot(lx,ly,lz)||1);
+          const glint=Math.abs((lx*.42+ly*.45+lz*.79)*inv)**12;
+          const color=`rgba(${Math.round(176+70*glint)},${Math.round(97+99*glint)},${Math.round(44+85*glint)},.82)`;
+          polygon([a,b,prev[j],p],color);
+        }
+        prev=ring;
+      }
     }
     polygon(base,'rgba(152,170,160,.19)','#768e82');
     const mouthX=path.at(-1)[0], lidZ=d.height+d.lidThickness;
@@ -89,8 +127,9 @@ export function cupView(canvas, d, path) {
     // Tube wall and bore share the CAD centreline. Split segments at the live
     // meniscus so the colored column ends at the solver's actual front.
     function tube(a,b,wet) {
-      for(let j=0;j<a.length;j++){
-        const k=(j+1)%a.length;
+      const stride=compact?2:1;
+      for(let j=0;j<a.length;j+=stride){
+        const k=(j+stride)%a.length;
         const light=(1+Math.cos(tau*(j+.5)/a.length-.9))/2;
         const color=wet?`hsl(174 58% ${23+light*20}%)`:`hsl(42 28% ${64+light*25}%)`;
         polygon([a[j],a[k],b[k],b[j]],color,color);
@@ -105,8 +144,8 @@ export function cupView(canvas, d, path) {
       } else tube(a.hoop,b.hoop,b.at<=result.front);
     }
     for(const f of faces.sort((a,b)=>a.depth-b.depth)) {
-      ctx.beginPath();ctx.moveTo(...f.pts[0].slice(0,2));
-      for(const p of f.pts.slice(1))ctx.lineTo(p[0],p[1]);
+      ctx.beginPath();ctx.moveTo(f.pts[0][0],f.pts[0][1]);
+      for(let j=1;j<f.pts.length;j++)ctx.lineTo(f.pts[j][0],f.pts[j][1]);
       ctx.closePath();ctx.fillStyle=f.color;ctx.fill();
       if(f.outline){ctx.strokeStyle=f.outline;ctx.lineWidth=.65;ctx.stroke();}
     }
@@ -115,5 +154,6 @@ export function cupView(canvas, d, path) {
       const [x,y]=world(drop.x,drop.y,drop.z);
       ctx.beginPath();ctx.arc(x,y,scale*drop.radius,0,tau);ctx.fill();
     }
+    renderMs+=.04*(performance.now()-started-renderMs);
   };
 }

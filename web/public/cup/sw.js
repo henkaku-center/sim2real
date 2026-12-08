@@ -1,7 +1,7 @@
 const scope=self.registration.scope;
 const prefix=`cup:${scope}:`;
-const version=prefix+'1';
-const files=['./','./cup.json','./gravity.mjs','./flow.mjs','./view.mjs',
+const version=prefix+'2';
+const files=['./','./cup.json','./gravity.mjs','./flow.mjs','./view.mjs','./waves.mjs',
   './cup.webmanifest','./icon-192.png','./icon-512.png'];
 const urls=new Set(files.map(file=>new URL(file,scope).href));
 self.addEventListener('install',event=>{

@@ -2,9 +2,24 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {experiment} from '../web/public/cup/flow.mjs';
+import {surfaceWaves} from '../web/public/cup/waves.mjs';
 import {phoneGravity,worldUp,viewPitch} from '../web/public/cup/gravity.mjs';
 
 const design = JSON.parse(readFileSync(new URL('../web/public/cup/cup.json', import.meta.url)));
+test('an impulse makes a curved surface, propagates across it, then damps out',()=>{
+  const waves=surfaceWaves(design);
+  const tick=()=>waves.update(1/120,62,[0,0,1],0,[0,0,1]);
+  waves.kick(5);tick();
+  const near=waves.at(15,-5,62),far=waves.at(-15,-5,62);
+  assert.ok(near-far>1);
+  assert.ok(Math.abs(near+far-2*waves.at(0,-5,62))>1); // impossible for a plane
+  let excursion=0;
+  for(let i=0;i<600;i++){
+    tick();excursion=Math.max(excursion,Math.abs(waves.at(-15,-5,62)-far));
+  }
+  assert.ok(excursion>.5);
+  assert.ok(Math.abs(waves.at(15,-5,62))<.1);
+});
 function hold(degrees, primed, dt = .002) {
   const simulation = experiment(design, 200, primed);
   let result;
