@@ -1,6 +1,6 @@
 const scope=self.registration.scope;
 const prefix=`cup:${scope}:`;
-const version=prefix+'4';
+const version=prefix+'5';
 const files=['./','./cup.json','./gravity.mjs','./flow.mjs','./view.mjs','./waves.mjs',
   './cup.webmanifest','./icon-192.png','./icon-512.png',
   './particles/','./particles/app.mjs','./particles/liquid.wgsl','./particles/draw.wgsl'];

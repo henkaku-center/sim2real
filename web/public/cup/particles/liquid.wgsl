@@ -8,9 +8,40 @@ struct Frame { gravity:vec4f, camera:vec4f, size:vec4f, motion:vec4f }
 @group(0) @binding(4) var<storage,read_write> mass:array<atomic<u32>>;
 struct Momentum {x:atomic<i32>,y:atomic<i32>,z:atomic<i32>}
 @group(0) @binding(5) var<storage,read_write> momentum:array<Momentum>;
+@group(0) @binding(6) var<storage,read_write> surface:array<vec4f>;
 const H=.14;
 const DT=.0166666667;
 fn hash(c:vec3i)->u32{return u32(c.x+16*(c.y+16*c.z));}
+// Hydrostatic reference: invert filled volume for the current gravity
+// direction. The same signed height clips both sides of the transparent cup.
+@compute @workgroup_size(1) fn hydrostatic(){
+  let g=f.gravity.xyz;
+  var n=surface[0].xyz;
+  if(length(g)>1.){n=-normalize(g);}
+  if(length(n)<.5){n=vec3f(0,1,0);}
+  let radial=length(n.xz);
+  var lo=-1.4;var hi=1.4;
+  for(var iter=0;iter<13;iter++){
+    let mid=.5*(lo+hi);
+    var volume=0.;
+    for(var j=0;j<40;j++){
+      let y=-.95+(f32(j)+.5)*1.9/40.;
+      let r=.6+.22*(y+.95)/1.9;let h=mid-n.y*y;
+      let t=clamp(h/max(.00001,r*radial),-1.,1.);
+      volume+=r*r*(acos(-t)+t*sqrt(max(0.,1.-t*t)))*1.9/40.;
+    }
+    if(volume<1.39){lo=mid;}else{hi=mid;}
+  }
+  // For vertical gravity there is a closed form for the frustum's fill height.
+  var level=(lo+hi)*.5;
+  if(radial<.0001){
+    let taper=.22/1.9;
+    let endRadius=select(.82,.6,n.y>0.);
+    let radius=pow(endRadius*endRadius*endRadius+sign(n.y)*3.*taper*1.39/3.141593,1./3.);
+    level=n.y*((radius-.6)/taper-.95);
+  }
+  surface[0]=vec4f(n,level);
+}
 fn hole(p:vec2f)->f32{
   return min(length(p-vec2f(0.,.27)),min(length(p-vec2f(-.26,-.23)),length(p-vec2f(.26,-.23))));
 }
@@ -42,11 +73,14 @@ fn boundary(p0:vec3f,previous:vec3f)->vec3f{
     atomicStore(&momentum[id.x].x,0);atomicStore(&momentum[id.x].y,0);atomicStore(&momentum[id.x].z,0);
   }
 }
+@compute @workgroup_size(64) fn settle(@builtin(global_invocation_id) id:vec3u){
+  if(id.x<arrayLength(&vel)){vel[id.x]=vec4f(0.);}
+}
 @compute @workgroup_size(64) fn scatter(@builtin(global_invocation_id) id:vec3u){
   let i=id.x;if(i>=arrayLength(&pos)){return;}
   let p=pos[i].xyz;
   let spin=vec3f(-p.y,p.x,0.)*f.motion.x;
-  let u=vel[i].xyz*.99+(f.gravity.xyz+spin)*DT;
+  let u=vel[i].xyz*mix(.925,.989,f.motion.y)+(f.gravity.xyz+spin)*DT;
   let q=boundary(p+u*DT,p);predicted[i]=vec4f(q,1.);
   let grid=q/H+vec3f(7.5);let base=vec3i(floor(grid));let frac=fract(grid);
   for(var k=0;k<8;k++){
@@ -73,7 +107,10 @@ fn boundary(p0:vec3f,previous:vec3f)->vec3f{
     correction-=signs*vec3f(w.y*w.z,w.x*w.z,w.x*w.y)*excess*.045;
   }
   let p=pos[i].xyz;let end=boundary(q+correction,p);
-  let u=mix((end-p)/DT,average,.09);
+  // Position projection enforces packing; feeding all of it into momentum
+  // pumps energy into a resting pool at the bottom wall.
+  let corrected=(q-p+(end-q)*mix(.18,.72,f.motion.y))/DT;
+  let u=mix(corrected,average,mix(.48,.18,f.motion.y));
   vel[i]=vec4f(u*min(1.,6./max(length(u),.001)),0.);
   pos[i]=vec4f(end,1.);
 }
