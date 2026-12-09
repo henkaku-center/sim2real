@@ -1,8 +1,9 @@
 const scope=self.registration.scope;
 const prefix=`cup:${scope}:`;
-const version=prefix+'3';
+const version=prefix+'4';
 const files=['./','./cup.json','./gravity.mjs','./flow.mjs','./view.mjs','./waves.mjs',
-  './cup.webmanifest','./icon-192.png','./icon-512.png'];
+  './cup.webmanifest','./icon-192.png','./icon-512.png',
+  './particles/','./particles/app.mjs','./particles/liquid.wgsl','./particles/draw.wgsl'];
 const urls=new Set(files.map(file=>new URL(file,scope).href));
 self.addEventListener('install',event=>{
   event.waitUntil(caches.open(version).then(cache=>cache.addAll(
