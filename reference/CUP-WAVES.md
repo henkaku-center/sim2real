@@ -1,5 +1,9 @@
 # Cup surface dynamics
 
+For the separate live GPU folded-straw view and its phone-verification limits,
+see [CUP-GPU-STRAW.md](CUP-GPU-STRAW.md). The baseline described here and the
+sealed `/cup/particles/` comparisons remain unchanged.
+
 `web/public/cup/` is the no-controls build. The initial public PWA (`e754215`)
 remains at `https://gszep.com/cup/v1/` for comparison. Drag on either version;
 on the new version a tap excites a local wave as well as the original long slosh.

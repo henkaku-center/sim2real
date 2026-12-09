@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#eff1e9">
+<title>Cup · folded straw</title>
+<style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#eff1e9;color:#264a41;font:15px system-ui}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}canvas:focus:not(:focus-visible){outline:none}
+#notice{position:fixed;bottom:max(18px,env(safe-area-inset-bottom));left:20px;right:20px;text-align:center}
+#notice:empty{display:none}a{color:inherit}
+</style>
+<canvas tabindex="0" aria-label="Folded straw cup. Drag or tilt your phone. Double tap to refill. Arrow keys tilt; R refills."></canvas>
+<div id="notice" role="status"></div>
+<script type="module" src="./app.mjs"></script>
+</html>

@@ -1,0 +1,158 @@
+import {centerline} from '../flow.mjs';
+import {phoneGravity,viewPitch} from '../gravity.mjs';
+const canvas=document.querySelector('canvas'),notice=document.querySelector('#notice');
+const gravity=phoneGravity(canvas);
+const diagnostic=new URLSearchParams(location.search).has('test');
+async function start(){
+  const adapter=await navigator.gpu?.requestAdapter();
+  if(!adapter || adapter.info?.isFallbackAdapter)throw Error('WebGPU unavailable');
+  const gpu=await adapter.requestDevice();
+  const design=await (await fetch('../cup.json')).json();
+  const points=centerline(design),data=new Float32Array(points.length*4);
+  let length=0;
+  points.forEach(([x,z],i)=>{
+    if(i)length+=Math.hypot(x-points[i-1][0],z-points[i-1][1])/50;
+    data.set([x/50,(z-design.height/2)/50,0,length],i*4);
+  });
+  const uniform=gpu.createBuffer({label:'folded cup frame',size:96,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  const state=gpu.createBuffer({label:'folded cup state',size:96,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
+  const path=gpu.createBuffer({label:'CAD centerline',size:data.byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
+  const levels=gpu.createBuffer({label:'hydrostatic geometry lookup',size:65*129*4,usage:GPUBufferUsage.STORAGE});
+  gpu.queue.writeBuffer(path,0,data);
+  async function shader(file){
+    const response=await fetch(file);if(!response.ok)throw Error(file);
+    const module=gpu.createShaderModule({code:await response.text(),label:file});
+    const info=await module.getCompilationInfo();
+    for(const m of info.messages)if(m.type==='error')throw Error(`${file}:${m.lineNum} ${m.message}`);
+    return module;
+  }
+  const [physics,visual]=await Promise.all([shader('./physics.wgsl'),shader('./draw.wgsl')]);
+  const computeLayout=gpu.createPipelineLayout({bindGroupLayouts:[gpu.createBindGroupLayout({entries:[
+    {binding:0,visibility:GPUShaderStage.COMPUTE,buffer:{type:'uniform'}},
+    ...[1,2,3].map(binding=>({binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:binding===2?'read-only-storage':'storage'}}))
+  ]})]});
+  const compute=await gpu.createComputePipelineAsync({layout:computeLayout,compute:{module:physics,entryPoint:'advance'}});
+  const prepare=await gpu.createComputePipelineAsync({layout:computeLayout,compute:{module:physics,entryPoint:'prepare'}});
+  const bindings=pipeline=>gpu.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
+    {binding:0,resource:{buffer:uniform}},{binding:1,resource:{buffer:state}},{binding:2,resource:{buffer:path}}]});
+  const cb=gpu.createBindGroup({layout:compute.getBindGroupLayout(0),entries:[uniform,state,path,levels].map((buffer,binding)=>({binding,resource:{buffer}}))});
+  const format=navigator.gpu.getPreferredCanvasFormat(),context=canvas.getContext('webgpu');
+  context.configure({device:gpu,format,alphaMode:'opaque'});
+  const renderLayout=gpu.createPipelineLayout({bindGroupLayouts:[gpu.createBindGroupLayout({entries:[
+    {binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'uniform'}},
+    ...[1,2].map(binding=>({binding,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'read-only-storage'}}))
+  ]})]});
+  async function pipeline(vertex,fragment,depth=false){
+    return gpu.createRenderPipelineAsync({layout:renderLayout,vertex:{module:visual,entryPoint:vertex},
+      fragment:{module:visual,entryPoint:fragment,targets:[{format}]},
+      primitive:{topology:'triangle-list'},...(depth?{depthStencil:{format:'depth24plus',depthWriteEnabled:true,depthCompare:'less'}}:{})});
+  }
+  const scene=await pipeline('screen','shade'),tube=await pipeline('tubeVertex','tubeShade',true);
+  const sb=bindings(scene),tb=bindings(tube);
+  let tilt=0,target=0,yaw=-.22,drag=null,impulse=0,reset=true,primed=false,testUp=null;
+  let lastTap=-Infinity,tapX=0,tapY=0;
+  function move(dx,dy){target+=dx*Math.PI/Math.min(canvas.clientWidth,canvas.clientHeight);yaw+=dy*.009;}
+  canvas.onpointerdown=e=>{
+    if(drag)return;
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY};
+    canvas.setPointerCapture(e.pointerId);impulse+=.7;
+  };
+  canvas.onpointermove=e=>{
+    if(e.pointerId!==drag?.id)return;
+    move(e.clientX-drag.x,e.clientY-drag.y);drag.x=e.clientX;drag.y=e.clientY;
+  };
+  canvas.onpointerup=e=>{
+    if(e.pointerId!==drag?.id)return;
+    if(Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<10){
+      if(performance.now()-lastTap<350 && Math.hypot(e.clientX-tapX,e.clientY-tapY)<30){reset=true;target=0;impulse=0;}
+      lastTap=performance.now();tapX=e.clientX;tapY=e.clientY;
+    }
+    drag=null;
+  };
+  canvas.onlostpointercapture=e=>{if(e.pointerId===drag?.id)drag=null;};
+  canvas.onkeydown=e=>{
+    const delta={ArrowLeft:[-24,0],ArrowRight:[24,0],ArrowUp:[0,-24],ArrowDown:[0,24]}[e.key];
+    if(delta){e.preventDefault();move(...delta);}
+    if(e.key.toLowerCase()==='r'){reset=true;target=0;impulse=0;}
+  };
+  let depth,resolution=1,inFlight=0,previous,carry=0,slow=0,fast=0,frames=0,submitted=0,prepared=false,active=true,meanGap=1/60;
+  const params=new Float32Array(24);
+  function render(elapsed){
+    tilt+=(target-tilt)*(1-Math.exp(-18*elapsed));
+    const up=testUp??gravity(yaw),c=Math.cos(tilt),s=Math.sin(tilt);
+    const width=canvas.clientWidth,height=canvas.clientHeight;
+    const dpr=Math.min(devicePixelRatio,1.5,900/Math.max(width,height))*resolution;
+    const w=Math.max(1,Math.round(width*dpr)),h=Math.max(1,Math.round(height*dpr));
+    if(!depth||w!==canvas.width||h!==canvas.height){
+      canvas.width=w;canvas.height=h;depth?.destroy();
+      depth=gpu.createTexture({size:[w,h],format:'depth24plus',usage:GPUTextureUsage.RENDER_ATTACHMENT});
+    }
+    carry=Math.min(.048,carry+elapsed);
+    const steps=Math.floor((carry+1e-9)/.002);carry-=steps*.002;
+    params.set([up[0]*c-up[2]*s,up[0]*s+up[2]*c,up[1],0,
+      tilt,yaw,viewPitch,0,w,h,0,0,steps,impulse,+reset,+primed,
+      design.baseRadius/50,design.rimRadius/50,design.height/50,design.wall/50,
+      design.tubeRadius/50,design.boreRadius/50,points.length,length]);
+    gpu.queue.writeBuffer(uniform,0,params);reset=false;impulse=0;
+    const command=gpu.createCommandEncoder(),cp=command.beginComputePass();
+    cp.setBindGroup(0,cb);
+    if(!prepared){cp.setPipeline(prepare);cp.dispatchWorkgroups(Math.ceil(65*129/64));prepared=true;}
+    cp.setPipeline(compute);cp.dispatchWorkgroups(1);cp.end();
+    const view=context.getCurrentTexture().createView();
+    const rp=command.beginRenderPass({colorAttachments:[{view,loadOp:'clear',storeOp:'store',clearValue:[.94,.95,.92,1]}]});
+    rp.setPipeline(scene);rp.setBindGroup(0,sb);rp.draw(3);rp.end();
+    const tp=command.beginRenderPass({colorAttachments:[{view,loadOp:'load',storeOp:'store'}],
+      depthStencilAttachment:{view:depth.createView(),depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'discard'}});
+    tp.setPipeline(tube);tp.setBindGroup(0,tb);tp.draw(6*10,(points.length-1)+32);tp.end();
+    gpu.queue.submit([command.finish()]);frames++;submitted+=steps;
+  }
+  function frame(now){
+    if(!active)return;
+    requestAnimationFrame(frame);
+    if(document.hidden){previous=now;carry=0;meanGap=1/60;return;}
+    if(inFlight>=2)return;
+    const gap=(now-(previous??now-16.667))/1000;previous=now;
+    meanGap+=.1*(gap-meanGap);
+    if(frames>20 && meanGap>.05)notice.textContent='Slow frame delivery on this device.';
+    else if(meanGap<.028 && notice.textContent==='Slow frame delivery on this device.')notice.textContent='';
+    slow=gap>.034?slow+1:0;fast=gap<.020?fast+1:0;
+    if(slow>=8){
+      if(resolution===.5)notice.textContent='Slow frame delivery on this device.';
+      resolution=Math.max(.5,resolution*.8);slow=0;
+    }
+    if(fast>=180){
+      resolution=Math.min(1,resolution*1.1);fast=0;
+      if(notice.textContent==='Slow frame delivery on this device.')notice.textContent='';
+    }
+    render(Math.max(0,Math.min(.048,gap)));inFlight++;
+    gpu.queue.onSubmittedWorkDone().then(()=>{inFlight--;canvas.dataset.renderer='webgpu';})
+      .catch(()=>{active=false;showLimit('GPU connection lost. Reload to continue.');});
+  }
+  if(diagnostic)window.cupTest={
+    async advance(seconds,angle=target,options={}){
+      target=angle;if(options.reset){reset=true;tilt=angle;carry=0;}
+      if(options.primed!==undefined)primed=options.primed;
+      if(options.boreRadius!==undefined)design.boreRadius=options.boreRadius;
+      if(options.up!==undefined)testUp=options.up;
+      if(options.impulse)impulse=options.impulse;
+      const dt=options.dt??1/60;
+      for(let time=0;time<seconds-1e-8;time+=dt){render(Math.min(dt,seconds-time));await gpu.queue.onSubmittedWorkDone();}
+      return this.read();
+    },
+    async read(){
+      const out=gpu.createBuffer({size:96,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+      const c=gpu.createCommandEncoder();c.copyBufferToBuffer(state,0,out,0,96);gpu.queue.submit([c.finish()]);
+      await out.mapAsync(GPUMapMode.READ);const values=Array.from(new Float32Array(out.getMappedRange()));out.unmap();out.destroy();
+      return {values,frames,submitted,resolution,adapter:{vendor:adapter.info.vendor,architecture:adapter.info.architecture,fallback:adapter.info.isFallbackAdapter}};
+    }
+  };
+  if(!diagnostic)requestAnimationFrame(frame);
+  else {render(0);await gpu.queue.onSubmittedWorkDone();canvas.dataset.renderer='webgpu';}
+  gpu.lost.then(()=>{active=false;showLimit('GPU connection lost. Reload to continue.');});
+  gpu.addEventListener('uncapturederror',e=>{active=false;console.error(e.error);showLimit('GPU error. Reload to continue.');});
+}
+function showLimit(message){
+  notice.replaceChildren(document.createTextNode(`${message} `));
+  const link=document.createElement('a');link.href='../';link.textContent='Open the CPU baseline';notice.append(link);
+}
+start().catch(error=>{console.error(error);showLimit('This view needs WebGPU.');});

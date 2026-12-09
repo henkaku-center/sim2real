@@ -1,0 +1,56 @@
+{
+  "verified_at_utc": "2026-12-09T23:50:29.721737+00:00",
+  "url": "https://staging.gszep.com/cup/gpu/",
+  "stage_commit": "a38f24c6623ac6774ed41766d840602c67214f15",
+  "stage_build_run": 48433888873,
+  "pages_run": 48434036333,
+  "physical_phone": "not tested",
+  "default_public_cup": "unchanged",
+  "hashes": {
+    "index.html": "b74e48b31f31906f22490fbf634f64a2f2b1db4479f8ab49bef754a9c75ed7fa",
+    "app.mjs": "9316095ab2bf7bc22e09c146b5318c036b94bb4053f76d4db22a7361d22da8f3",
+    "physics.wgsl": "f0608b66e952c239ac2c7ce4df957c0e9677039f5d76560f133fceb9f567e946",
+    "draw.wgsl": "c5001e997316d59b5b60784eeb7d70022cbcafdedd9af73ec14b7d17361947b0"
+  },
+  "live_check": {
+    "http_status": 200,
+    "adapter": {
+      "vendor": "intel",
+      "architecture": "gen-9",
+      "fallback": false
+    },
+    "experimental_launch_flags": false,
+    "poured_ml": 5.147993564605713,
+    "zero_gravity_finite": true,
+    "errors": [],
+    "browser": "158.0.8127.108"
+  },
+  "numerical_checks": {
+    "conservation_tolerance_ml": 0.00025,
+    "primed_4s_90deg_discharge_ml": {
+      "30": 25.74988082051277,
+      "60": 25.74988082051277,
+      "120": 25.74988082051277
+    },
+    "bore_rate_ratio": 3.966893206750054,
+    "gravity_rate_ratio": 1.4132074181154008,
+    "dry_fold_blocks": true,
+    "return_to_rest_without_forced_sleep": true,
+    "synthetic_sensor_and_native_touch": "passed"
+  },
+  "desktop_phone_viewport_timing": {
+    "frames": 50,
+    "seconds": 8.685200000286102,
+    "fps": 5.641781421082516,
+    "p95ms": 206.69999980926514,
+    "canvas": [
+      195,
+      422
+    ],
+    "completionP95ms": 15.599999904632568,
+    "maxOutstanding": 2,
+    "notice": "Slow frame delivery on this device."
+  },
+  "blank_page_same_host_fps": 6.170475339376144,
+  "timing_is_phone_validation": false
+}
