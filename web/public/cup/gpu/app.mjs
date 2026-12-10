@@ -1,10 +1,13 @@
 import {centerline} from '../flow.mjs';
 import {viewPitch} from '../gravity.mjs';
-import {cupMotion} from './motion.mjs';
+// Keep the expanded uniform/state layout paired with its shaders even when a
+// returning phone still has the preceding release in its HTTP cache.
+const assetVersion=new URL(import.meta.url).search;
 const canvas=document.querySelector('canvas'),notice=document.querySelector('#notice');
-const motion=cupMotion(canvas);
 const diagnostic=new URLSearchParams(location.search).has('test');
 async function start(){
+  const {cupMotion}=await import('./motion.mjs'+assetVersion);
+  const motion=cupMotion(canvas);
   const adapter=await navigator.gpu?.requestAdapter();
   if(!adapter || adapter.info?.isFallbackAdapter)throw Error('WebGPU unavailable');
   const gpu=await adapter.requestDevice();
@@ -23,7 +26,7 @@ async function start(){
   const levels=gpu.createBuffer({label:'hydrostatic geometry lookup',size:65*129*4,usage:GPUBufferUsage.STORAGE});
   gpu.queue.writeBuffer(path,0,data);
   async function shader(file){
-    const response=await fetch(file);if(!response.ok)throw Error(file);
+    const response=await fetch(file+assetVersion);if(!response.ok)throw Error(file);
     const module=gpu.createShaderModule({code:await response.text(),label:file});
     const info=await module.getCompilationInfo();
     for(const m of info.messages)if(m.type==='error')throw Error(`${file}:${m.lineNum} ${m.message}`);

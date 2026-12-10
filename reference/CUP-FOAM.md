@@ -4,6 +4,8 @@ Requested behavior: use the accelerometer more thoroughly, with liquid breaking
 up and foaming when the cup is shaken vigorously. This extends only the live
 `/cup/gpu/` route. The public default CPU cup, the sealed particle comparisons,
 original CAD, shared `gravity.mjs`, and existing PWA cache are unchanged.
+The GPU page's release query propagates to its app, motion module and shaders,
+so a returning phone cannot mix the old uniform layout with the new shaders.
 
 ## Input → GPU → image
 
