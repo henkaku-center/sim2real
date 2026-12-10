@@ -76,6 +76,8 @@ async function start(){
     if(e.key.toLowerCase()==='r'){reset=true;target=0;impulse=0;}
   };
   let depth,resolution=1,inFlight=0,previous,carry=0,slow=0,fast=0,frames=0,submitted=0,prepared=false,active=true,meanGap=1/60;
+  let wallSeconds=0,discardedSeconds=0;
+  const maxCatchUp=.25,canvasLabel=canvas.getAttribute('aria-label');
   const params=new Float32Array(24);
   function render(elapsed){
     tilt+=(target-tilt)*(1-Math.exp(-18*elapsed));
@@ -87,7 +89,11 @@ async function start(){
       canvas.width=w;canvas.height=h;depth?.destroy();
       depth=gpu.createTexture({size:[w,h],format:'depth24plus',usage:GPUTextureUsage.RENDER_ATTACHMENT});
     }
-    carry=Math.min(.048,carry+elapsed);
+    // Up to 125 cheap fixed steps covers a 6 Hz callback source without
+    // slowing the liquid clock. Suspension is handled separately in frame().
+    const pending=carry+elapsed;
+    discardedSeconds+=Math.max(0,pending-maxCatchUp);
+    carry=Math.min(maxCatchUp,pending);
     const steps=Math.floor((carry+1e-9)/.002);carry-=steps*.002;
     params.set([up[0]*c-up[2]*s,up[0]*s+up[2]*c,up[1],0,
       tilt,yaw,viewPitch,0,w,h,0,0,steps,impulse,+reset,+primed,
@@ -108,23 +114,26 @@ async function start(){
   }
   function frame(now){
     if(!active)return;
-    requestAnimationFrame(frame);
+    if(!diagnostic)requestAnimationFrame(frame);
     if(document.hidden){previous=now;carry=0;meanGap=1/60;return;}
     if(inFlight>=2)return;
     const gap=(now-(previous??now-16.667))/1000;previous=now;
+    wallSeconds+=Math.max(0,gap);
     meanGap+=.1*(gap-meanGap);
-    if(frames>20 && meanGap>.05)notice.textContent='Slow frame delivery on this device.';
-    else if(meanGap<.028 && notice.textContent==='Slow frame delivery on this device.')notice.textContent='';
+    const delivery=frames>20 && meanGap>.05?'slow':'normal';
+    if(canvas.dataset.frameDelivery!==delivery){
+      canvas.dataset.frameDelivery=delivery;
+      canvas.setAttribute('aria-label',canvasLabel+(delivery==='slow'?' Frame delivery is slow on this device.':''));
+    }
     slow=gap>.034?slow+1:0;fast=gap<.020?fast+1:0;
     if(slow>=8){
-      if(resolution===.5)notice.textContent='Slow frame delivery on this device.';
       resolution=Math.max(.5,resolution*.8);slow=0;
     }
     if(fast>=180){
       resolution=Math.min(1,resolution*1.1);fast=0;
-      if(notice.textContent==='Slow frame delivery on this device.')notice.textContent='';
     }
-    render(Math.max(0,Math.min(.048,gap)));inFlight++;
+    render(Math.max(0,gap));inFlight++;
+    canvas.dataset.clock=JSON.stringify({wallSeconds,simulatedSeconds:submitted*.002,discardedSeconds});
     gpu.queue.onSubmittedWorkDone().then(()=>{inFlight--;canvas.dataset.renderer='webgpu';})
       .catch(()=>{active=false;showLimit('GPU connection lost. Reload to continue.');});
   }
@@ -135,15 +144,23 @@ async function start(){
       if(options.boreRadius!==undefined)design.boreRadius=options.boreRadius;
       if(options.up!==undefined)testUp=options.up;
       if(options.impulse)impulse=options.impulse;
+      if(options.wallFrames && options.reset){previous=0;wallSeconds=0;discardedSeconds=0;}
       const dt=options.dt??1/60;
-      for(let time=0;time<seconds-1e-8;time+=dt){render(Math.min(dt,seconds-time));await gpu.queue.onSubmittedWorkDone();}
+      if(seconds===0)render(0);
+      for(let time=0;time<seconds-1e-8;time+=dt){
+        const elapsed=Math.min(dt,seconds-time);
+        if(options.wallFrames){previous??=0;frame(previous+elapsed*1000);}
+        else render(elapsed);
+        await gpu.queue.onSubmittedWorkDone();
+      }
       return this.read();
     },
     async read(){
       const out=gpu.createBuffer({size:96,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
       const c=gpu.createCommandEncoder();c.copyBufferToBuffer(state,0,out,0,96);gpu.queue.submit([c.finish()]);
       await out.mapAsync(GPUMapMode.READ);const values=Array.from(new Float32Array(out.getMappedRange()));out.unmap();out.destroy();
-      return {values,frames,submitted,resolution,adapter:{vendor:adapter.info.vendor,architecture:adapter.info.architecture,fallback:adapter.info.isFallbackAdapter}};
+      return {values,frames,submitted,resolution,wallSeconds,discardedSeconds,
+        adapter:{vendor:adapter.info.vendor,architecture:adapter.info.architecture,fallback:adapter.info.isFallbackAdapter}};
     }
   };
   if(!diagnostic)requestAnimationFrame(frame);

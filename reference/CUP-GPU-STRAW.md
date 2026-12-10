@@ -50,8 +50,11 @@ This causal difference is tested, not replaced by decorative looping flow.
 Damping is integrated continuously. There is no forced sleep, velocity-zero
 event or animated surface blend hiding unsettled state. Pixel ratio adapts within
 a bounded range, with at most two GPU submissions outstanding. Catch-up is capped
-at 48 ms; a slow callback source therefore slows simulated time rather than
-claiming real-time progress. A just-in-time notice reports slow frame delivery.
+at 250 ms (125 fixed steps), separately from hidden-tab suspension. At 6 Hz the
+solver therefore keeps wall time rather than advancing only 48 ms per callback.
+Longer stalls can still discard time: active wall, simulated and discarded
+seconds are exposed in `canvas.dataset.clock`. Slow callback delivery is reported
+in diagnostics and the canvas accessible label, not permanent visible text.
 Unsupported WebGPU gets an explicit CPU-baseline link, never silent substitution.
 Drag/tilt controls are unchanged in spirit; double tap or R refills.
 
@@ -65,6 +68,11 @@ finite state, conserved inventory, dry-fold blocking, upright-then-tip flow,
 synthetic orientation wiring, native CDP touch events, and unsupported-GPU UI.
 It records submitted-frame intervals and queue-completion latency separately.
 It also measures requestAnimationFrame on a blank page on the same host.
+The actual frame function is replayed at 6 and 60 Hz for four wall seconds,
+checking four simulated seconds and equal constant-input discharge, with no
+discarded time. Double-tap refill now asserts restored inventory and zero
+discharge, rather than relying on a screenshot. A zero-substep tilted reset
+checks its initial equilibrium normal and inventory-derived level.
 The numerical harness uses `--enable-unsafe-webgpu --enable-gpu`. A separate
 final HTTPS smoke check also passed in system Chrome 158.0.8127.108 **without**
 either flag. Neither is evidence about an arbitrary phone browser.
@@ -80,13 +88,16 @@ without an imposed settle event.
 
 **No physical phone has been tested.** Tool discovery found no authorized
 remote-phone browser capability. The desktop host delivers roughly 6 callbacks/s
-even on a blank page. The final local actual-GPU run measured 5.64 submitted
+even on a blank page. The initial local actual-GPU run measured 5.64 submitted
 frames/s versus 6.17 on a blank page, with 15.6 ms p95 queue-completion latency.
 Earlier runs measured 6.41 / 3.4 ms and 6.28 / 29.6 ms respectively; the latter
 overlapped a site build. This is a loaded host, not a controlled phone benchmark.
 Queue completion includes host notification
 latency and is not a GPU timestamp measurement or a phone FPS result.
-The previous 6 FPS particle-path observation alone therefore does not isolate
+After review, the 250 ms catch-up run measured 5.95 submitted frames/s, 27.5 ms
+p95 queue completion, **9.082 simulated seconds over 9.083067 active wall
+seconds, with zero discarded time**. This fixes simulation-clock slowdown,
+not the host's coarse display cadence. The previous 6 FPS particle-path observation alone therefore does not isolate
 particle-solver cost. This finding does not establish real-time mobile behavior.
 
 One harness run stalled with its browser already gone; its owned Python/driver
@@ -96,8 +107,16 @@ timing comparison, not a real-time pass. No software GPU adapter is accepted.
 
 The remaining acceptance check is on the intended phone: open the live route,
 allow motion on a tap, tip right until liquid exits, return upright, and confirm
-responsive movement, visible folds/outlet and settling without the slow-frame
-notice.
+responsive movement, visible folds/outlet and settling without stutter.
+Low FPS is not the same as slow simulation time.
+
+## Read-only review corrections
+
+The existing cup owner identified the 48 ms catch-up cap, visible performance
+message and missing numerical double-tap assertion. These were corrected and
+rechecked. The initial-normal/reset concern was already fixed in `887a7ac`.
+The quasi-steady outlet limitation remains explicit. No physical-phone result
+or production approval is inferred from the review.
 
 ## Deployment
 
@@ -108,7 +127,8 @@ existing routes were preserved. Fresh browser contexts verified HTTPS, assets,
 non-fallback GPU execution, live discharge and touch/keyboard interactions.
 
 Raw numerical receipts and screenshots are retained under
-`tests/artifacts/cup-gpu-2026-12-10-final/` and
+`tests/artifacts/cup-gpu-2026-12-10-final/`,
+`tests/artifacts/cup-gpu-review-fixes-2026-12-10/` and
 `tests/artifacts/cup-gpu-deployment-2026-12-10/` (ignored generated artifacts).
 The [checked-in JSON receipt](CUP-GPU-STRAW-checks.json) records the final
 source/deployment verification (10 December JST; its machine timestamp is UTC).

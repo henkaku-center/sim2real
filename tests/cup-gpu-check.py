@@ -68,6 +68,11 @@ with sync_playwright() as pw, pw.chromium.launch(
         assert v[7] == 0
         assert v[6] == results["pour"]["values"][6]
         p.screenshot(path=str(out / "rest.png"))
+        p.touchscreen.tap(190, 420)
+        p.touchscreen.tap(190, 420)
+        results["double_tap_refill"] = advance(.002)
+        refill = results["double_tap_refill"]["values"]
+        assert refill[6] == 0 and refill[4] * 125 > 199, refill
 
         results["dry_fold"] = advance(4, 90, reset=True, primed=False)
         assert results["dry_fold"]["values"][6] == 0
@@ -79,6 +84,18 @@ with sync_playwright() as pw, pw.chromium.launch(
             assert 25 < lost < 27, lost  # independent CPU baseline ~25.75 mL
         amounts = [results[f"primed_{hz}Hz"]["values"][6] for hz in [30, 60, 120]]
         assert max(amounts) - min(amounts) < 1e-6
+        results["zero_step_reset"] = advance(0, 90, reset=True, primed=True)
+        initial = results["zero_step_reset"]["values"]
+        assert abs(initial[0] + 1) < 1e-5 and abs(initial[1]) < 1e-5
+        assert initial[20] == 0 and abs(initial[3] - .29) > .1
+        for hz in [6, 60]:
+            results[f"wall_{hz}Hz"] = advance(
+                4, 90, reset=True, primed=True, dt=1 / hz, wallFrames=True)
+            replay = results[f"wall_{hz}Hz"]
+            assert abs(replay["wallSeconds"] - 4) < 1e-7
+            assert abs(replay["values"][20] - 4) < .001
+            assert replay["discardedSeconds"] < 1e-7
+        assert abs(results["wall_6Hz"]["values"][6] - results["wall_60Hz"]["values"][6]) < 1e-6
 
         normal = advance(.1, 90, reset=True, primed=True)
         narrower = advance(.1, 90, reset=True, primed=True, boreRadius=1.2)
@@ -137,11 +154,14 @@ with sync_playwright() as pw, pw.chromium.launch(
             fps:1000*(a.length-1)/(a.at(-1)-a[0]),
             p95ms:g[Math.floor(g.length*.95)],canvas:[document.querySelector('canvas').width,document.querySelector('canvas').height],
             completionP95ms:done[Math.floor(done.length*.95)],maxOutstanding,
-            notice:document.querySelector('#notice').textContent};
+            notice:document.querySelector('#notice').textContent,
+            clock:JSON.parse(document.querySelector('canvas').dataset.clock),
+            frameDelivery:document.querySelector('canvas').dataset.frameDelivery};
         }""")
         assert metrics["maxOutstanding"] <= 2, metrics
         # Do not convert a GPU queue-latency result into a phone FPS claim.
         assert metrics["completionP95ms"] < 50, metrics
+        assert not metrics["notice"], metrics
         p.screenshot(path=str(out / "touch-live.png"))
         results["desktop_gpu_phone_viewport"] = metrics
         p.touchscreen.tap(190, 420)
