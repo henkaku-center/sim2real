@@ -78,6 +78,9 @@ async function start(){
   let depth,resolution=1,inFlight=0,previous,carry=0,slow=0,fast=0,frames=0,submitted=0,prepared=false,active=true,meanGap=1/60;
   let wallSeconds=0,discardedSeconds=0;
   const maxCatchUp=.25,canvasLabel=canvas.getAttribute('aria-label');
+  // Browsers may stop RAF entirely while hidden, so the frame guard alone
+  // cannot distinguish a resumed tab from a slow visible frame.
+  document.addEventListener('visibilitychange',()=>{previous=undefined;carry=0;meanGap=1/60;});
   const params=new Float32Array(24);
   function render(elapsed){
     tilt+=(target-tilt)*(1-Math.exp(-18*elapsed));
@@ -138,6 +141,9 @@ async function start(){
       .catch(()=>{active=false;showLimit('GPU connection lost. Reload to continue.');});
   }
   if(diagnostic)window.cupTest={
+    async frameAt(now){
+      frame(now);await gpu.queue.onSubmittedWorkDone();return this.read();
+    },
     async advance(seconds,angle=target,options={}){
       target=angle;if(options.reset){reset=true;tilt=angle;carry=0;}
       if(options.primed!==undefined)primed=options.primed;

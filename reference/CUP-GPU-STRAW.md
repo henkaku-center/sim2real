@@ -73,6 +73,8 @@ checking four simulated seconds and equal constant-input discharge, with no
 discarded time. Double-tap refill now asserts restored inventory and zero
 discharge, rather than relying on a screenshot. A zero-substep tilted reset
 checks its initial equilibrium normal and inventory-derived level.
+Synthetic visibility events also verify that a 100-second suspension is not
+counted as active simulation time when RAF stops entirely.
 The numerical harness uses `--enable-unsafe-webgpu --enable-gpu`. A separate
 final HTTPS smoke check also passed in system Chrome 158.0.8127.108 **without**
 either flag. Neither is evidence about an arbitrary phone browser.
@@ -104,6 +106,11 @@ One harness run stalled with its browser already gone; its owned Python/driver
 processes were terminated. Subsequent GPU advances have bounded 15 s diagnostics.
 An early test's 30 FPS assumption failed and was replaced by an honest host/blank
 timing comparison, not a real-time pass. No software GPU adapter is accepted.
+A later loaded-host run exceeded the harness's arbitrary 50 ms queue-latency
+threshold (53.1 ms p95). Timing is now recorded separately from functional
+assertions; it is not relabeled as a performance pass. The clock-accounting
+assertion checks wall time = simulated time + explicitly discarded time,
+within one fixed step of remainder.
 
 The remaining acceptance check is on the intended phone: open the live route,
 allow motion on a tap, tip right until liquid exits, return upright, and confirm

@@ -96,6 +96,14 @@ with sync_playwright() as pw, pw.chromium.launch(
             assert abs(replay["values"][20] - 4) < .001
             assert replay["discardedSeconds"] < 1e-7
         assert abs(results["wall_6Hz"]["values"][6] - results["wall_60Hz"]["values"][6]) < 1e-6
+        p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        before_pause = p.evaluate("cupTest.frameAt(1000)")
+        p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        after_pause = p.evaluate("cupTest.frameAt(101000)")
+        assert after_pause["values"][20] - before_pause["values"][20] < .02
+        assert after_pause["wallSeconds"] - before_pause["wallSeconds"] < .02
+        assert after_pause["discardedSeconds"] == before_pause["discardedSeconds"]
+        results["synthetic_suspend_resume"] = "100 s callback gap excluded from active wall and simulation time"
 
         normal = advance(.1, 90, reset=True, primed=True)
         narrower = advance(.1, 90, reset=True, primed=True, boreRadius=1.2)
@@ -160,7 +168,9 @@ with sync_playwright() as pw, pw.chromium.launch(
         }""")
         assert metrics["maxOutstanding"] <= 2, metrics
         # Do not convert a GPU queue-latency result into a phone FPS claim.
-        assert metrics["completionP95ms"] < 50, metrics
+        assert math.isfinite(metrics["completionP95ms"]), metrics
+        clock = metrics["clock"]
+        assert abs(clock["wallSeconds"] - clock["simulatedSeconds"] - clock["discardedSeconds"]) < .003, metrics
         assert not metrics["notice"], metrics
         p.screenshot(path=str(out / "touch-live.png"))
         results["desktop_gpu_phone_viewport"] = metrics
@@ -190,4 +200,5 @@ with sync_playwright() as pw, pw.chromium.launch(
         results["unsupported"] = "Explicit message and baseline link; no redirect or fake GPU success."
 
 (out / "checks.json").write_text(json.dumps(results, indent=2))
-print(json.dumps({"checks": "passed", "evidence": str(out), "timing": results["desktop_gpu_phone_viewport"]}, indent=2))
+print(json.dumps({"functional_checks": "passed", "phone_performance": "unverified",
+                  "evidence": str(out), "timing": results["desktop_gpu_phone_viewport"]}, indent=2))
