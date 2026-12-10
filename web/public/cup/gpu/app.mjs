@@ -1,7 +1,8 @@
 import {centerline} from '../flow.mjs';
-import {phoneGravity,viewPitch} from '../gravity.mjs';
+import {viewPitch} from '../gravity.mjs';
+import {cupMotion} from './motion.mjs';
 const canvas=document.querySelector('canvas'),notice=document.querySelector('#notice');
-const gravity=phoneGravity(canvas);
+const motion=cupMotion(canvas);
 const diagnostic=new URLSearchParams(location.search).has('test');
 async function start(){
   const adapter=await navigator.gpu?.requestAdapter();
@@ -14,8 +15,10 @@ async function start(){
     if(i)length+=Math.hypot(x-points[i-1][0],z-points[i-1][1])/50;
     data.set([x/50,(z-design.height/2)/50,0,length],i*4);
   });
-  const uniform=gpu.createBuffer({label:'folded cup frame',size:96,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
-  const state=gpu.createBuffer({label:'folded cup state',size:96,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
+  const uniform=gpu.createBuffer({label:'folded cup frame',size:128,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  const stateBytes=144,dropCount=64;
+  const state=gpu.createBuffer({label:'folded cup state',size:stateBytes,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
+  const drops=gpu.createBuffer({label:'volume carrying spray',size:dropCount*32,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
   const path=gpu.createBuffer({label:'CAD centerline',size:data.byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});
   const levels=gpu.createBuffer({label:'hydrostatic geometry lookup',size:65*129*4,usage:GPUBufferUsage.STORAGE});
   gpu.queue.writeBuffer(path,0,data);
@@ -29,18 +32,19 @@ async function start(){
   const [physics,visual]=await Promise.all([shader('./physics.wgsl'),shader('./draw.wgsl')]);
   const computeLayout=gpu.createPipelineLayout({bindGroupLayouts:[gpu.createBindGroupLayout({entries:[
     {binding:0,visibility:GPUShaderStage.COMPUTE,buffer:{type:'uniform'}},
-    ...[1,2,3].map(binding=>({binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:binding===2?'read-only-storage':'storage'}}))
+    ...[1,2,3,4].map(binding=>({binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:binding===2?'read-only-storage':'storage'}}))
   ]})]});
   const compute=await gpu.createComputePipelineAsync({layout:computeLayout,compute:{module:physics,entryPoint:'advance'}});
   const prepare=await gpu.createComputePipelineAsync({layout:computeLayout,compute:{module:physics,entryPoint:'prepare'}});
   const bindings=pipeline=>gpu.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
-    {binding:0,resource:{buffer:uniform}},{binding:1,resource:{buffer:state}},{binding:2,resource:{buffer:path}}]});
-  const cb=gpu.createBindGroup({layout:compute.getBindGroupLayout(0),entries:[uniform,state,path,levels].map((buffer,binding)=>({binding,resource:{buffer}}))});
+    {binding:0,resource:{buffer:uniform}},{binding:1,resource:{buffer:state}},{binding:2,resource:{buffer:path}},
+    {binding:4,resource:{buffer:drops}}]});
+  const cb=gpu.createBindGroup({layout:compute.getBindGroupLayout(0),entries:[uniform,state,path,levels,drops].map((buffer,binding)=>({binding,resource:{buffer}}))});
   const format=navigator.gpu.getPreferredCanvasFormat(),context=canvas.getContext('webgpu');
   context.configure({device:gpu,format,alphaMode:'opaque'});
   const renderLayout=gpu.createPipelineLayout({bindGroupLayouts:[gpu.createBindGroupLayout({entries:[
     {binding:0,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'uniform'}},
-    ...[1,2].map(binding=>({binding,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'read-only-storage'}}))
+    ...[1,2,4].map(binding=>({binding,visibility:GPUShaderStage.VERTEX|GPUShaderStage.FRAGMENT,buffer:{type:'read-only-storage'}}))
   ]})]});
   async function pipeline(vertex,fragment,depth=false){
     return gpu.createRenderPipelineAsync({layout:renderLayout,vertex:{module:visual,entryPoint:vertex},
@@ -48,7 +52,8 @@ async function start(){
       primitive:{topology:'triangle-list'},...(depth?{depthStencil:{format:'depth24plus',depthWriteEnabled:true,depthCompare:'less'}}:{})});
   }
   const scene=await pipeline('screen','shade'),tube=await pipeline('tubeVertex','tubeShade',true);
-  const sb=bindings(scene),tb=bindings(tube);
+  const spray=await pipeline('dropVertex','dropShade',true);
+  const sb=bindings(scene),tb=bindings(tube),db=bindings(spray);
   let tilt=0,target=0,yaw=-.22,drag=null,impulse=0,reset=true,primed=false,testUp=null;
   let lastTap=-Infinity,tapX=0,tapY=0;
   function move(dx,dy){target+=dx*Math.PI/Math.min(canvas.clientWidth,canvas.clientHeight);yaw+=dy*.009;}
@@ -80,11 +85,16 @@ async function start(){
   const maxCatchUp=.25,canvasLabel=canvas.getAttribute('aria-label');
   // Browsers may stop RAF entirely while hidden, so the frame guard alone
   // cannot distinguish a resumed tab from a slow visible frame.
-  document.addEventListener('visibilitychange',()=>{previous=undefined;carry=0;meanGap=1/60;});
-  const params=new Float32Array(24);
-  function render(elapsed){
+  document.addEventListener('visibilitychange',()=>{previous=undefined;carry=0;meanGap=1/60;motion.clear();});
+  const params=new Float32Array(32);
+  let lastMotion;
+  function render(elapsed,now=performance.now()){
     tilt+=(target-tilt)*(1-Math.exp(-18*elapsed));
-    const up=testUp??gravity(yaw),c=Math.cos(tilt),s=Math.sin(tilt);
+    if(reset)motion.clear();
+    const sensed=motion.sample(yaw,tilt,elapsed,now);
+    lastMotion=sensed;
+    const c=Math.cos(tilt),s=Math.sin(tilt);
+    const up=testUp?[testUp[0]*c-testUp[2]*s,testUp[0]*s+testUp[2]*c,testUp[1]]:sensed.up;
     const width=canvas.clientWidth,height=canvas.clientHeight;
     const dpr=Math.min(devicePixelRatio,1.5,900/Math.max(width,height))*resolution;
     const w=Math.max(1,Math.round(width*dpr)),h=Math.max(1,Math.round(height*dpr));
@@ -98,10 +108,11 @@ async function start(){
     discardedSeconds+=Math.max(0,pending-maxCatchUp);
     carry=Math.min(maxCatchUp,pending);
     const steps=Math.floor((carry+1e-9)/.002);carry-=steps*.002;
-    params.set([up[0]*c-up[2]*s,up[0]*s+up[2]*c,up[1],0,
+    params.set([...up,0,
       tilt,yaw,viewPitch,0,w,h,0,0,steps,impulse,+reset,+primed,
       design.baseRadius/50,design.rimRadius/50,design.height/50,design.wall/50,
-      design.tubeRadius/50,design.boreRadius/50,points.length,length]);
+      design.tubeRadius/50,design.boreRadius/50,points.length,length,
+      ...sensed.linear,sensed.rms,...sensed.energy,sensed.covered]);
     gpu.queue.writeBuffer(uniform,0,params);reset=false;impulse=0;
     const command=gpu.createCommandEncoder(),cp=command.beginComputePass();
     cp.setBindGroup(0,cb);
@@ -112,6 +123,7 @@ async function start(){
     rp.setPipeline(scene);rp.setBindGroup(0,sb);rp.draw(3);rp.end();
     const tp=command.beginRenderPass({colorAttachments:[{view,loadOp:'load',storeOp:'store'}],
       depthStencilAttachment:{view:depth.createView(),depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'discard'}});
+    tp.setPipeline(spray);tp.setBindGroup(0,db);tp.draw(6,dropCount);
     tp.setPipeline(tube);tp.setBindGroup(0,tb);tp.draw(6*10,(points.length-1)+32);tp.end();
     gpu.queue.submit([command.finish()]);frames++;submitted+=steps;
   }
@@ -124,10 +136,11 @@ async function start(){
     wallSeconds+=Math.max(0,gap);
     meanGap+=.1*(gap-meanGap);
     const delivery=frames>20 && meanGap>.05?'slow':'normal';
-    if(canvas.dataset.frameDelivery!==delivery){
-      canvas.dataset.frameDelivery=delivery;
-      canvas.setAttribute('aria-label',canvasLabel+(delivery==='slow'?' Frame delivery is slow on this device.':''));
-    }
+    canvas.dataset.frameDelivery=delivery;
+    const unavailable=canvas.dataset.shakeSensor==='linear-acceleration-unavailable';
+    const label=canvasLabel+(delivery==='slow'?' Frame delivery is slow on this device.':'')+
+      (unavailable?' Linear acceleration is unavailable; tilt still works, but shake effects need motion data.':'');
+    if(canvas.getAttribute('aria-label')!==label)canvas.setAttribute('aria-label',label);
     slow=gap>.034?slow+1:0;fast=gap<.020?fast+1:0;
     if(slow>=8){
       resolution=Math.max(.5,resolution*.8);slow=0;
@@ -135,17 +148,20 @@ async function start(){
     if(fast>=180){
       resolution=Math.min(1,resolution*1.1);fast=0;
     }
-    render(Math.max(0,gap));inFlight++;
+    render(Math.max(0,gap),now);inFlight++;
     canvas.dataset.clock=JSON.stringify({wallSeconds,simulatedSeconds:submitted*.002,discardedSeconds});
     gpu.queue.onSubmittedWorkDone().then(()=>{inFlight--;canvas.dataset.renderer='webgpu';})
       .catch(()=>{active=false;showLimit('GPU connection lost. Reload to continue.');});
   }
   if(diagnostic)window.cupTest={
+    async motionFrame(now,elapsed=1/60){
+      render(elapsed,now);await gpu.queue.onSubmittedWorkDone();return this.read();
+    },
     async frameAt(now){
       frame(now);await gpu.queue.onSubmittedWorkDone();return this.read();
     },
     async advance(seconds,angle=target,options={}){
-      target=angle;if(options.reset){reset=true;tilt=angle;carry=0;}
+      target=angle;if(options.reset){reset=true;tilt=angle;carry=0;impulse=0;}
       if(options.primed!==undefined)primed=options.primed;
       if(options.boreRadius!==undefined)design.boreRadius=options.boreRadius;
       if(options.up!==undefined)testUp=options.up;
@@ -162,11 +178,17 @@ async function start(){
       return this.read();
     },
     async read(){
-      const out=gpu.createBuffer({size:96,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
-      const c=gpu.createCommandEncoder();c.copyBufferToBuffer(state,0,out,0,96);gpu.queue.submit([c.finish()]);
+      const out=gpu.createBuffer({size:stateBytes,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+      const c=gpu.createCommandEncoder();c.copyBufferToBuffer(state,0,out,0,stateBytes);gpu.queue.submit([c.finish()]);
       await out.mapAsync(GPUMapMode.READ);const values=Array.from(new Float32Array(out.getMappedRange()));out.unmap();out.destroy();
-      return {values,frames,submitted,resolution,wallSeconds,discardedSeconds,
+      return {values,frames,submitted,resolution,wallSeconds,discardedSeconds,motion:lastMotion,
         adapter:{vendor:adapter.info.vendor,architecture:adapter.info.architecture,fallback:adapter.info.isFallbackAdapter}};
+    },
+    async readDrops(){
+      const out=gpu.createBuffer({size:drops.size,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+      const c=gpu.createCommandEncoder();c.copyBufferToBuffer(drops,0,out,0,drops.size);gpu.queue.submit([c.finish()]);
+      await out.mapAsync(GPUMapMode.READ);const values=Array.from(new Float32Array(out.getMappedRange()));out.unmap();out.destroy();
+      return values;
     }
   };
   if(!diagnostic)requestAnimationFrame(frame);

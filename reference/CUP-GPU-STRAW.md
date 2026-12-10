@@ -1,5 +1,9 @@
 # Live folded-straw GPU view — 10 December 2026
 
+The later [three-axis shake and foam extension](CUP-FOAM.md) records the current
+GPU route and its deployment evidence. This note retains the original straw
+implementation and clock-review history.
+
 ## What was missing
 
 The straw was **not removed from `/cup/`**. HTTP inspection on 10 December found
@@ -25,9 +29,10 @@ The outlet curve is a quasi-steady ballistic visualization of the computed rate,
 not a recording or a second unaccounted reservoir. It does not retain detached
 parcels after discharge stops or resolve rapid cup-motion effects on the jet.
 
-All evolving fluid state is in one GPU storage buffer: two bulk slosh modes,
+Evolving fluid state is in GPU storage: two bulk slosh modes,
 four damped surface modes, reservoir volume, tube-front distance, discharged
-volume and rate. A WGSL compute kernel advances fixed 2 ms steps. Gravity at the
+volume and rate, plus the later foam state and spray-parcel buffer.
+A WGSL compute kernel advances fixed 2 ms steps. Gravity at the
 50 mm/unit scale is **196.2 units/s²**, not 19.62. JavaScript supplies touch,
 sensor input, camera easing, frame budgets and immutable CAD vertices; it does
 not integrate fluid state. Only the explicit `?test` harness copies diagnostic
@@ -38,7 +43,7 @@ A second compute kernel prepares a geometry-only hydrostatic lookup in parallel:
 iterations. This avoids a serial per-step inversion on mobile. Bilinear lookup
 and the four surface modes are approximations, not a 3D pressure/free-boundary
 solve. Surface displacement is not a volume-exact mesh reconstruction.
-Reservoir + tube + discharged inventory is conserved separately.
+Reservoir + tube + airborne spray + discharged inventory is conserved separately.
 
 The inherited hydraulic approximation uses a discharge coefficient of 0.5.
 A dry intake returns the tube inventory to the cup; air slugs, viscous tube

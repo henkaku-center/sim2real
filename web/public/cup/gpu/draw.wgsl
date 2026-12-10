@@ -1,7 +1,9 @@
-struct Frame { gravity:vec4f, camera:vec4f, size:vec4f, control:vec4f, design:vec4f, tube:vec4f }
+struct Frame { gravity:vec4f, camera:vec4f, size:vec4f, control:vec4f, design:vec4f, tube:vec4f, linear:vec4f, shake:vec4f }
+struct Drop { position:vec4f, velocity:vec4f }
 @group(0) @binding(0) var<uniform> f:Frame;
 @group(0) @binding(1) var<storage,read> s:array<vec4f>;
 @group(0) @binding(2) var<storage,read> path:array<vec4f>;
+@group(0) @binding(4) var<storage,read> drops:array<Drop>;
 fn rotate2(p:vec2f,a:f32)->vec2f{return vec2f(cos(a)*p.x-sin(a)*p.y,sin(a)*p.x+cos(a)*p.y);}
 fn camera(p:vec3f)->vec3f{
   let t=rotate2(p.xy,-f.camera.x);let q=rotate2(vec2f(t.x,p.z),f.camera.y);
@@ -15,8 +17,36 @@ fn extent()->vec2f{return 1.65*max(vec2f(1.),f.size.xy/f.size.yx);}
 fn offset()->vec2f{return vec2f(.25*sin(f.camera.x),0);}
 fn radius(y:f32)->f32{return mix(f.design.x,f.design.y,(y+f.design.z*.5)/f.design.z);}
 fn signedHeight(p:vec3f)->f32{
-  let wave=dot(s[3],vec4f(sin(p.x*4.5),sin(p.z*4.5),sin(p.x*11.),sin(p.z*11.)));
+  let wave=dot(s[3],vec4f(sin(p.x*4.5),sin(p.z*4.5),sin(p.x*11.),sin(p.z*11.)))+
+    s[8].z*.045*sin(p.x*25.+s[8].x)*sin(p.z*23.+s[8].y);
   return dot(p,s[0].xyz)-s[0].w-wave;
+}
+fn hash2(p:vec2f)->f32{return fract(sin(dot(p,vec2f(127.1,311.7)))*43758.5453);}
+fn noise(p:vec2f)->f32{
+  let cell=floor(p);let t=fract(p);let u=t*t*(3.-2.*t);
+  return mix(mix(hash2(cell),hash2(cell+vec2f(1,0)),u.x),
+    mix(hash2(cell+vec2f(0,1)),hash2(cell+vec2f(1,1)),u.x),u.y);
+}
+fn foamColor(p:vec3f,base:vec3f)->vec3f{
+  if(s[6].y<.003){return base;}
+  let n=s[0].xyz;
+  let a=normalize(cross(n,select(vec3f(1,0,0),vec3f(0,0,1),abs(n.x)>.8)));
+  let uv=vec2f(dot(p,a),dot(p,cross(n,a)))+s[8].xy*.025;
+  let coverageNoise=noise(uv*6.)*.65+noise(uv*14.+3.1)*.35;
+  let mask=smoothstep(1.02-s[6].y*1.25,1.12-s[6].y*1.25,coverageNoise);
+  let q=uv*35.;let cell=floor(q);var nearest=10.;
+  for(var y=-1;y<=1;y++){
+    for(var x=-1;x<=1;x++){
+      let c=cell+vec2f(f32(x),f32(y));
+      let center=c+vec2f(.2)+.6*vec2f(hash2(c),hash2(c+7.3));
+      nearest=min(nearest,length(q-center));
+    }
+  }
+  // Air-bubble cavities and cream-colored films; coverage is persistent GPU
+  // state, not a free-running white texture or acceleration-colored overlay.
+  let film=smoothstep(.12,.32,nearest);
+  let cream=mix(vec3f(.68,.48,.27),vec3f(.99,.94,.78),film);
+  return mix(base,cream,mask*smoothstep(0.,.04,s[6].y));
 }
 fn intersect(ro:vec3f,rd:vec3f)->vec2f{
   let taper=(f.design.y-f.design.x)/f.design.z;let r=radius(ro.y);let v=taper*rd.y;
@@ -76,6 +106,7 @@ fn intersect(ro:vec3f,rd:vec3f)->vec2f{
           signedHeight(p+vec3f(0,0,eps))-signedHeight(p-vec3f(0,0,eps))));
         let shine=pow(max(0.,dot(camera(n),normalize(vec3f(-.36,.72,1.6)))),24.);
         col=mix(col,vec3f(.74,.45,.22),.32)+vec3f(.27*shine);
+        col=foamColor(p,col);
       }
     }
     let radial=length(front.xz);
@@ -140,4 +171,26 @@ fn jetPoint(t:f32)->vec3f{
   col=col*light+moving;
   let edge=pow(max(0.,v.normal.z),10.);col+=vec3f(.12)*edge;
   return vec4f(col,1.);
+}
+struct SprayVertex {
+  @builtin(position) position:vec4f,
+  @location(0) uv:vec2f,
+  @location(1) volume:f32,
+  @location(2) local:vec3f,
+}
+@vertex fn dropVertex(@builtin(vertex_index) k:u32,@builtin(instance_index) i:u32)->SprayVertex{
+  let uv=array<vec2f,6>(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[k];
+  let d=drops[i];let radius=pow(max(0.,d.position.w)*.2387324,1./3.);
+  let q=camera(d.position.xyz);
+  return SprayVertex(vec4f((q.xy+uv*radius-offset())/extent(),clamp((3.-q.z)/8.,0.,1.),1.),
+    uv,d.position.w,d.position.xyz);
+}
+@fragment fn dropShade(v:SprayVertex)->@location(0) vec4f{
+  let rr=dot(v.uv,v.uv);
+  if(v.volume<=0. || rr>1.){discard;}
+  let n=vec3f(v.uv,sqrt(1.-rr));
+  let light=.5+.5*max(0.,dot(n,normalize(vec3f(-.4,.7,1))));
+  let shine=pow(max(0.,dot(n,normalize(vec3f(-.25,.5,1)))),18.);
+  let coffee=vec3f(.48,.24,.07)*light+vec3f(.85,.73,.50)*shine;
+  return vec4f(coffee,1.);
 }

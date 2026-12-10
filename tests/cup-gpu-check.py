@@ -23,7 +23,7 @@ print("Starting isolated system-Chrome GPU checks", flush=True)
 def check_inventory(result, bore=2.4):
     v = result["values"]
     assert all(math.isfinite(x) for x in v), v
-    total = v[4] + v[5] * math.pi * (bore / 50) ** 2 + v[6]
+    total = v[4] + v[5] * math.pi * (bore / 50) ** 2 + v[6] + (v[26] if len(v) > 26 else 0)
     assert abs(total - 1.6) < 2e-6, total
     assert min(v[4:7]) >= -1e-7
     assert not result["adapter"]["fallback"]
