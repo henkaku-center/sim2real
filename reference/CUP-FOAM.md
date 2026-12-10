@@ -7,6 +7,8 @@ original CAD, shared `gravity.mjs`, and existing PWA cache are unchanged.
 The GPU page's release query propagates to its app, motion module and shaders,
 so a returning phone cannot mix the old uniform layout with the new shaders.
 
+[Live shake view](https://staging.gszep.com/cup/gpu/?rev=shake-20261210-1).
+
 ## Input → GPU → image
 
 `gpu/motion.mjs` reuses the original gesture/permission handler. It separately
@@ -78,6 +80,9 @@ physical-device performance. The outlet remains the existing quasi-steady jet.
   It measured 5.95 submitted frames/s and 7.5 ms p95 queue completion, with two
   submissions maximum and no discarded simulation time. Browser callback
   delivery on this host remains slow; queue completion is not a GPU timestamp.
+  The deployed repeat measured 7.14 frames/s and 65.6 ms p95 completion, with
+  40 delivered sensor events. The variable host timings are recorded, not a
+  mobile real-time pass.
 
 **Physical phone and its shake-intensity calibration are unverified.** A phone
 must grant motion access and supply gravity-separated linear acceleration.
@@ -86,7 +91,8 @@ invent shaking or foam from orientation alone.
 
 Generated screenshots/full numerical records are in ignored
 `tests/artifacts/cup-foam-final/` and `tests/artifacts/cup-foam-regression/`.
-The checked-in deployment receipt records served hashes and the outside check.
+The [checked-in deployment receipt](CUP-FOAM-checks.json) records served hashes
+and the outside check.
 Tests use existing system Chrome / Playwright, Node 24.24.0 and Python 3.12.13;
 no new library, service, schedule or sensor permission UI was added.
 

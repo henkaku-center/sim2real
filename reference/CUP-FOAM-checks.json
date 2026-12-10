@@ -1,0 +1,89 @@
+{
+  "verified_at_utc": "2026-12-10T10:44:33.385801+00:00",
+  "live_url": "https://staging.gszep.com/cup/gpu/?rev=shake-20261210-1",
+  "stage_commit": "dcf64def4c3a0dd747808b5ea1f993c1e8742a58",
+  "stage_build_run": 48527254246,
+  "pages_run": 48527364591,
+  "source_runtime_commit": "26094af",
+  "hashes": {
+    "index.html": "ea685e0f485047f5ed94cd16337eee12383b9a732e4b179229007c427d2382b6",
+    "app.mjs": "5a7855d55e54cf07b61cfb63c4422a03ad3cf1cbb4502552112ad9b766d46ec6",
+    "motion.mjs": "6860b8c65ac82a04d5877930354ff56ee3bbd587069ddca0d8378084aeef73ab",
+    "physics.wgsl": "5656defaf61976ecc8561614621a9ca3344d04595f2bed079ec7d5cc2905ec53",
+    "draw.wgsl": "9427282f7f4d44c2ca8b39cee97de856c72844714f9f60dd0176af045e835e42"
+  },
+  "physical_phone": "not tested",
+  "model": "GPU reduced-order surface and volume-carrying spray; persistent foam coverage, not calibrated multiphase CFD",
+  "unchanged_public_default_sha256": "a7168038f07f785800a1395dd8b284e91d001a3fc7a0ec60dcd7b1a852f031e3",
+  "browser": "158.0.8127.108",
+  "adapter": {
+    "vendor": "intel",
+    "architecture": "gen-9",
+    "fallback": false
+  },
+  "errors": [],
+  "controls": {
+    "still": {
+      "foam": 0,
+      "airborne": 0
+    },
+    "tilt": {
+      "foam": 0,
+      "airborne": 0
+    },
+    "gentle": {
+      "foam": 0,
+      "airborne": 0
+    },
+    "missing": {
+      "foam": 0,
+      "airborne": 0
+    },
+    "axis_0": {
+      "foam": 0.8923957943916321,
+      "airborne": 0.0009139321628026664
+    },
+    "axis_1": {
+      "foam": 0.8962041139602661,
+      "airborne": 0.0016645567957311869
+    },
+    "axis_2": {
+      "foam": 0.8956592082977295,
+      "airborne": 0.0013617565855383873
+    }
+  },
+  "gpu_shake": {
+    "peak_foam": 0.9598919153213501,
+    "peak_airborne_ml": 0.298397324513644,
+    "foam_after_3s": 0.5605542659759521,
+    "foam_after_28s": 0.0037732066120952368,
+    "emitted": 309,
+    "returned": 309,
+    "airborne_after_3s_ml": 0,
+    "foamy_straw_discharge_ml": 5.147990770637989,
+    "inventory_tolerance_ml": 0.00025
+  },
+  "render_checks": {
+    "spray_ablation": {
+      "changed": 374,
+      "newCreamPixels": 0
+    },
+    "foam_pixels": {
+      "changed": 3414,
+      "newCreamPixels": 2060
+    }
+  },
+  "live_synthetic_profile": {
+    "fps": 7.143560942132541,
+    "completionP95ms": 65.60000038146973,
+    "sensorEvents": 40,
+    "maxOutstanding": 2,
+    "clock": {
+      "wallSeconds": 4.499867,
+      "simulatedSeconds": 4.498,
+      "discardedSeconds": 0
+    },
+    "notice": "",
+    "foam_coverage": 0.9406502842903137
+  }
+}

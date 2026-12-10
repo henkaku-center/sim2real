@@ -65,8 +65,8 @@ jobs:
       - name: Type-check and build web
         run: npm run build
         working-directory: web
-      - name: Check circuit query and CAD reveal constraints
-        run: node --test tests/circuit-view.test.mjs tests/servo-physics.test.mjs
+      - name: Check circuit, servo and cup contracts
+        run: node --test tests/circuit-view.test.mjs tests/servo-physics.test.mjs tests/cup-flow.test.mjs tests/cup-motion.test.mjs
 
       # --- Python (uv) — includes the CDP browser smoke test, which needs
       # web/node_modules and the runner's system Chrome ---
