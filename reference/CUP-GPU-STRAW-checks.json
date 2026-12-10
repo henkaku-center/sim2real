@@ -1,14 +1,14 @@
 {
-  "verified_at_utc": "2026-12-09T23:50:29.721737+00:00",
+  "verified_at_utc": "2026-12-10T00:11:15.506114+00:00",
   "url": "https://staging.gszep.com/cup/gpu/",
-  "stage_commit": "a38f24c6623ac6774ed41766d840602c67214f15",
-  "stage_build_run": 48433888873,
-  "pages_run": 48434036333,
+  "stage_commit": "69d86d669cc5fbe87204dcaf3355a0343f6ce57b",
+  "stage_build_run": 48437064440,
+  "pages_run": 48437202610,
   "physical_phone": "not tested",
   "default_public_cup": "unchanged",
   "hashes": {
     "index.html": "b74e48b31f31906f22490fbf634f64a2f2b1db4479f8ab49bef754a9c75ed7fa",
-    "app.mjs": "9316095ab2bf7bc22e09c146b5318c036b94bb4053f76d4db22a7361d22da8f3",
+    "app.mjs": "837e4567c1f70673248e503e5f7f9d801ea960c101cf187971f4a30836c02f61",
     "physics.wgsl": "f0608b66e952c239ac2c7ce4df957c0e9677039f5d76560f133fceb9f567e946",
     "draw.wgsl": "c5001e997316d59b5b60784eeb7d70022cbcafdedd9af73ec14b7d17361947b0"
   },
@@ -21,7 +21,22 @@
     },
     "experimental_launch_flags": false,
     "poured_ml": 5.147993564605713,
-    "zero_gravity_finite": true,
+    "actual_frame_path_replays": {
+      "6": {
+        "wallSeconds": 3.9999999999999987,
+        "gpuSimulationSeconds": 4.000074863433838,
+        "dischargedML": 25.74988082051277,
+        "discardedSeconds": 0
+      },
+      "60": {
+        "wallSeconds": 4,
+        "gpuSimulationSeconds": 4.000074863433838,
+        "dischargedML": 25.74988082051277,
+        "discardedSeconds": 0
+      }
+    },
+    "double_tap_restored_inventory": true,
+    "visible_notice": "",
     "errors": [],
     "browser": "158.0.8127.108"
   },
@@ -36,21 +51,28 @@
     "gravity_rate_ratio": 1.4132074181154008,
     "dry_fold_blocks": true,
     "return_to_rest_without_forced_sleep": true,
-    "synthetic_sensor_and_native_touch": "passed"
+    "synthetic_sensor_and_native_touch": "passed",
+    "synthetic_suspend_resume": "100 s callback gap excluded from active wall and simulation time"
   },
   "desktop_phone_viewport_timing": {
     "frames": 50,
-    "seconds": 8.685200000286102,
-    "fps": 5.641781421082516,
-    "p95ms": 206.69999980926514,
+    "seconds": 7.990299999713898,
+    "fps": 6.132435578358072,
+    "p95ms": 210.2999997138977,
     "canvas": [
       195,
       422
     ],
-    "completionP95ms": 15.599999904632568,
+    "completionP95ms": 4.699999809265137,
     "maxOutstanding": 2,
-    "notice": "Slow frame delivery on this device."
+    "notice": "",
+    "clock": {
+      "wallSeconds": 9.699667,
+      "simulatedSeconds": 9.698,
+      "discardedSeconds": 0
+    },
+    "frameDelivery": "slow"
   },
-  "blank_page_same_host_fps": 6.170475339376144,
+  "blank_page_same_host_fps": 5.959230642774946,
   "timing_is_phone_validation": false
 }

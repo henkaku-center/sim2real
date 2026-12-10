@@ -55,6 +55,8 @@ solver therefore keeps wall time rather than advancing only 48 ms per callback.
 Longer stalls can still discard time: active wall, simulated and discarded
 seconds are exposed in `canvas.dataset.clock`. Slow callback delivery is reported
 in diagnostics and the canvas accessible label, not permanent visible text.
+That live clock counts submitted fixed steps; the numerical replay separately
+waits for GPU completion and checks the state buffer's elapsed simulation time.
 Unsupported WebGPU gets an explicit CPU-baseline link, never silent substitution.
 Drag/tilt controls are unchanged in spirit; double tap or R refills.
 
