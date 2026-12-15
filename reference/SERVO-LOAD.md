@@ -49,22 +49,26 @@ Base MJCF/dynamics records and existing system-identification work are preserved
 axis theorem. This models an attached weight, not additional collision geometry.
 Change the design's actual mass/shape records when modeling a real custom shell.
 
-## Check added payload before designing a body
+## Comparing added mass
 
-Kappa (December 2026, [retrospective](../retrospectives/2026-12-shohei81.md))
-mounted ~120 g of PETG head parts on the top/rear of the torso before any loaded
-test. Feet stalled short of vertical in the stand pose, buzzed, heated and melted
-a printed leg. Slowing the stand made it worse: the foot lingered at the
-maximum-lever angle. What worked: feet ~5° short of vertical, a fast final foot
-move, and releasing PWM on the overloaded joint ~3 s after reaching the stand.
-Evaluate a payload before printing, with the measured mass and torso-local centre:
+[Kappa](../retrospectives/2026-12-shohei81.md) reported about 120 g of head parts,
+feet stalling short of vertical and a melted leg. Slowing the stand made the
+stall worse on that build. [Chimera](../retrospectives/2026-12-kamadooma.md)
+tipped backward with its first abdomen; a smaller, lighter print helped.
+
+To explore a design, compare the same simulated stand with and without a load.
+This example uses the **reference body** and an **assumed** position in metres,
+not a reconstruction of either robot. Substitute your part's mass and centre
+relative to the torso to explore a different placement.
 
 ```sh
-uv run python -m sim.servo_load --payload-kg 0.12 --payload-position-m X Y Z --output kappa.json
+uv run python -m sim.servo_load --payload-kg 0 --output baseline.json
+uv run python -m sim.servo_load --payload-kg 0.12 --payload-position-m 0 0 0.06 --output loaded.json
 ```
 
-Not yet run for Kappa; comparing its sustained-stall metrics with `--payload-kg 0`
-is a suggested next step.
+Compare `final.error_deg` and `max_consecutive_blocked_s` in `joint_order`.
+These are simulated position errors and near-stall durations, not a safe payload
+limit, a supply test or a prediction of when a printed part will soften.
 
 ## Mechanical model
 

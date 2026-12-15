@@ -44,6 +44,13 @@ student-agent prompt for reviewing three months of project work, correcting the
 executive summary with the student, and proposing course improvements and PRs.
 December 15, 2026 is the planned in-class launch, not a submission deadline.
 
+Read the build reports: [Shohei’s Yopparatta Kappa](retrospectives/2026-12-shohei81.md),
+[Tuba’s Olo](reference/evidence/2026-12-04-tuba-olo-end-report/END-REPORT.md)
+and [Madoka’s Adanson Chimera (English / 日本語)](retrospectives/2026-12-kamadooma.md).
+For practical examples drawn from these builds, see
+[troubleshooting](reference/SESAME-S3-DIAGNOSIS.md#student-build-faults) and
+[comparing added mass](reference/SERVO-LOAD.md#comparing-added-mass).
+
 ### Agent-driven, FreeCAD-free battery cradle
 
 The [battery-cradle generator](reference/BATTERY-CRADLE.md) takes dimensions on

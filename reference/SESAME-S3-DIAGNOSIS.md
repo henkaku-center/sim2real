@@ -1,5 +1,55 @@
 # Sesame S3 range, neutral and Wi-Fi diagnosis
 
+## Student build faults
+
+These are clues from [Kappa](../retrospectives/2026-12-shohei81.md),
+[Olo](evidence/2026-12-04-tuba-olo-end-report/END-REPORT.md) and
+[Chimera](../retrospectives/2026-12-kamadooma.md), not confirmed causes on
+another robot. Pick a comparison that addresses the symptom.
+
+**Reset when motion starts.** One servo working on USB doesn't show that the
+same source and cable can start several under load. Keep USB and battery
+separate unless isolation is established. Compare reset logs for one channel
+versus a group, or for legs and displays separately versus together. Staggering
+starts helped [Kappa](evidence/2026-12-kappa-power.md), but timing changes
+also masked a faulty R4. If the fault follows one channel, check its plug and
+servo before changing the whole motion. These reports don't establish a
+universal supply rating.
+
+**Missing hub or blank display.** Olo found loose sockets, an open hub VCC
+connection and an OLED supply lead on OE. With power disconnected, compare
+connector seating and printed labels with the [carrier diagram](SESAME-S3-OE.md).
+Kappa tried a delayed I²C retry for devices missing at startup. If pulse widths
+change after a supply dip, compare the PCA9685 prescale with the intended
+setting. Kappa's report doesn't confirm that automatic recovery ran.
+
+**Hub responds but no PWM.** Kappa reported `hub=1`, `fault=0` and roughly
+100 kHz bursts with 6 µs highs. An unpowered continuity check between `hub.OE`
+and `hub.SCL` looks for an unintended bridge to the clock line, not a wire to add.
+
+**Wrong leg or short travel.** Kappa's R2/R4 leads were swapped; Olo's labels
+reversed front and back. Match one channel to the leg that actually moves.
+The reference bench OLED shows a command, not shaft feedback. On Kappa a
+rate-limited first move looked like half range; check the installed mode and
+target history.
+
+**Changing joint range.**
+For a fitted leg, `python3 tools/joints.py query L2` shows how reference
+travel differs from software limits. Check horn alignment and clearance along
+the intended motion, including any new parts. Chimera's L2 failure had no
+established cause. For stalling under load, see [comparing added mass](SERVO-LOAD.md#comparing-added-mass).
+
+**Some screens fail or colours look wrong.** Chimera compared individual LCD
+readbacks, shared lines, reset and per-display select wires. A colour card
+revealed a red/blue swap. Madoka got eight screens to light and used seven for
+the show. That doesn't establish a display limit or rule out particular pins
+on other boards.
+
+## Historical reference investigation
+
+The October notes and owner session below document a particular setup, not
+prerequisites for a student build.
+
 **October 12, 2026 update:** the instructor chose the APS interactive controller
 with Tim-compatible reference ticks. Current S3 neutral is **1615.28 µs**, using
 `tim-pca9685-150-512-v1` for calibration and production. The October 6 analysis
@@ -191,18 +241,7 @@ records source/binary hashes, commands and the exact boundary of these results.
 The toolchain/source inputs are pinned; byte-identical binaries across build
 paths/timestamps are not claimed. No hardware result is inferred from compilation.
 
-## Failure signatures seen on a built robot (Kappa, November–December 2026)
-
-| Symptom | Likely cause | Check |
-|---|---|---|
-| After cutting OE: hub=1, fault=0, no PWM; ~100 kHz bursts with ~6 µs highs on a captured channel | OE bridged to adjacent SCL pin | Continuity OE↔SCL (`python3 tools/circuit.py query hub.OE`) |
-| Wrong leg moves although the horn-only direction check passed | R2/R4 (or other) leads swapped | With legs fitted, wiggle each joint alone and name it |
-| Servo seems to reach only half its range | First move after arming is rate-limited; short dwell | Read the commanded angle on the OLED before replacing servos |
-| Resets look like brownout | Dead or loose servo | Sweep each channel alone |
-| OLED/PCA9685 missing on battery power-up | Devices not answering yet | Delay, then retry the I²C probe |
-| Wrong pulse widths after a supply dip | PCA9685 lost its prescale | Re-initialise the PCA9685 |
-
-## Owner session — 30–60 minutes, stop at the first failed prerequisite
+## Historical owner session — 30–60 minutes
 
 1. **0–10min:** battery/servo V+ disconnected, horns disengaged, inspect OE
    and power isolation; flash `python3 tools/sesame_s3.py flash --port PORT`.

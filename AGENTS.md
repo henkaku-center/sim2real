@@ -33,9 +33,12 @@ APS publishes pinned derived bytes inside its existing wiring step, not a second
 graph site. After mutation, run `uv run python tools/check_design.py`; stale CAD,
 firmware or exported graph evidence must be resolved before publishing. No
 historical Markdown wiring claim overrides the current typed design/evidence.
-When asking a student to probe or measure, query `tools/circuit.py query` first;
-name both endpoints and the net, show a diagram, and say why that line. Prefer
-logs or single-channel tests over asking humans for precise sensing or judgement.
+
+When suggesting a wiring check, use that query to show both contact labels,
+the net (or expected gap) and why it matters in a [diagram](reference/SESAME-S3-OE.md).
+Identify the viewing side; don't infer pin order from wire colours or a mirrored
+photo. Prefer a log or one observable change over asking someone to estimate a
+precise angle or timing. See [student build faults](reference/SESAME-S3-DIAGNOSIS.md#student-build-faults).
 
 Everything in this repository that touches the Sesame robot, Karasu phone bridge, firmware flashing, SafeAction interface, simulator, calibration, hardware bring-up, or robot-control workflow is **current APS-II course dogfooding for the coming Fall course**, not speculative "next year" work. Treat findings as course-critical operational knowledge unless explicitly marked as long-term research.
 
@@ -56,6 +59,10 @@ changes to their own project. Do not force a course firmware revision, slow
 movements, tiny increments or the reference controller's verification workflow.
 If the robot feels sluggish, help change its motion code. Have fun and support
 experimentation; do not turn practical advice into a generic safety checklist.
+
+Work from the student's fork, board and installed firmware, not a past build
+log. Keep their changes in their project unless they ask to publish or contribute
+upstream. Distinguish what you tested from what still needs a physical observation.
 
 This supersedes older blanket actuation prohibitions and instructor-approval
 language in project handovers and reference notes. Those notes describe historical
