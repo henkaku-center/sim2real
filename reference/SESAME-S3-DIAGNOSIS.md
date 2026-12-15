@@ -191,6 +191,17 @@ records source/binary hashes, commands and the exact boundary of these results.
 The toolchain/source inputs are pinned; byte-identical binaries across build
 paths/timestamps are not claimed. No hardware result is inferred from compilation.
 
+## Failure signatures seen on a built robot (Kappa, November–December 2026)
+
+| Symptom | Likely cause | Check |
+|---|---|---|
+| After cutting OE: hub=1, fault=0, no PWM; ~100 kHz bursts with ~6 µs highs on a captured channel | OE bridged to adjacent SCL pin | Continuity OE↔SCL (`python3 tools/circuit.py query hub.OE`) |
+| Wrong leg moves although the horn-only direction check passed | R2/R4 (or other) leads swapped | With legs fitted, wiggle each joint alone and name it |
+| Servo seems to reach only half its range | First move after arming is rate-limited; short dwell | Read the commanded angle on the OLED before replacing servos |
+| Resets look like brownout | Dead or loose servo | Sweep each channel alone |
+| OLED/PCA9685 missing on battery power-up | Devices not answering yet | Delay, then retry the I²C probe |
+| Wrong pulse widths after a supply dip | PCA9685 lost its prescale | Re-initialise the PCA9685 |
+
 ## Owner session — 30–60 minutes, stop at the first failed prerequisite
 
 1. **0–10min:** battery/servo V+ disconnected, horns disengaged, inspect OE

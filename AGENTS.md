@@ -33,6 +33,9 @@ APS publishes pinned derived bytes inside its existing wiring step, not a second
 graph site. After mutation, run `uv run python tools/check_design.py`; stale CAD,
 firmware or exported graph evidence must be resolved before publishing. No
 historical Markdown wiring claim overrides the current typed design/evidence.
+When asking a student to probe or measure, query `tools/circuit.py query` first;
+name both endpoints and the net, show a diagram, and say why that line. Prefer
+logs or single-channel tests over asking humans for precise sensing or judgement.
 
 Everything in this repository that touches the Sesame robot, Karasu phone bridge, firmware flashing, SafeAction interface, simulator, calibration, hardware bring-up, or robot-control workflow is **current APS-II course dogfooding for the coming Fall course**, not speculative "next year" work. Treat findings as course-critical operational knowledge unless explicitly marked as long-term research.
 

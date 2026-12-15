@@ -49,6 +49,23 @@ Base MJCF/dynamics records and existing system-identification work are preserved
 axis theorem. This models an attached weight, not additional collision geometry.
 Change the design's actual mass/shape records when modeling a real custom shell.
 
+## Check added payload before designing a body
+
+Kappa (December 2026, [retrospective](../retrospectives/2026-12-shohei81.md))
+mounted ~120 g of PETG head parts on the top/rear of the torso before any loaded
+test. Feet stalled short of vertical in the stand pose, buzzed, heated and melted
+a printed leg. Slowing the stand made it worse: the foot lingered at the
+maximum-lever angle. What worked: feet ~5° short of vertical, a fast final foot
+move, and releasing PWM on the overloaded joint ~3 s after reaching the stand.
+Evaluate a payload before printing, with the measured mass and torso-local centre:
+
+```sh
+uv run python -m sim.servo_load --payload-kg 0.12 --payload-position-m X Y Z --output kappa.json
+```
+
+Not yet run for Kappa; comparing its sustained-stall metrics with `--payload-kg 0`
+is a suggested next step.
+
 ## Mechanical model
 
 `manifest/robot.yaml` remains the source of nominal stall torque and no-load
